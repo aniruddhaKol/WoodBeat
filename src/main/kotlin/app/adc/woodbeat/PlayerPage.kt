@@ -12,6 +12,8 @@ import androidx.media3.common.Player
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 
+private const val NEW_LIST = WOOD_MENU_ACCENT + "+  New playlist…"
+
 /** Main window (LCD, sliders, transport) + playlist window. */
 class PlayerPage(private val a: MainActivity) {
 
@@ -200,9 +202,21 @@ class PlayerPage(private val a: MainActivity) {
 
     private fun remAction(s: String) {
         when (s) {
-            "Remove selected" -> { a.removeIndices(selected.toList()); selected.clear() }
-            "Crop (keep selected)" -> if (selected.isNotEmpty()) { a.reorder(selected.toList()); selected.clear() }
-            "Remove all" -> a.clearPlaylist { selected.clear(); refreshList() }
+            "Remove selected" ->
+                if (selected.isEmpty()) a.toast("Select songs first (tap a row)")
+                else {
+                    val n = selected.size
+                    a.removeIndices(selected.toList()); selected.clear()
+                    a.toast(if (n == 1) "Removed 1 item" else "Removed $n items")
+                }
+            "Crop (keep selected)" ->
+                if (selected.isEmpty()) a.toast("Select songs first (tap a row)")
+                else {
+                    val n = a.queue.size - selected.size
+                    a.reorder(selected.sorted()); selected.clear()
+                    a.toast(if (n == 1) "Removed 1 item" else "Removed $n items")
+                }
+            "Remove all" -> a.clearPlaylist { selected.clear(); refreshList(); a.toast("Playlist cleared") }
         }
         refreshList()
     }
@@ -232,16 +246,45 @@ class PlayerPage(private val a: MainActivity) {
 
     private fun optsAction(s: String) {
         when (s) {
-            "New list" -> a.clearPlaylist { selected.clear(); refreshList() }
-            "Save list…" -> a.askText("Save playlist", "My playlist") { name ->
-                Library.savePlaylist(a, name, a.queue.toList()); a.toast("Saved \"$name\"")
-            }
+            "New list" -> a.clearPlaylist { selected.clear(); refreshList(); a.toast("Playlist cleared") }
+            "Save list…" -> saveList()
             else -> {
                 val names = Library.playlistNames(a)
                 if (names.isEmpty()) a.toast("No saved playlists")
                 else a.pick("Load playlist", names) { a.playTracks(Library.loadPlaylist(a, names[it])) }
             }
         }
+    }
+
+    /**
+     * Save under a new name, or add to one of the saved playlists (its songs stay; only songs it doesn't
+     * have yet are appended).
+     */
+    private fun saveList() {
+        if (a.queue.isEmpty()) { a.toast("The playlist is empty"); return }
+        val tracks = a.queue.toList()
+        val save = { name: String ->
+            if (name in Library.playlistNames(a)) {
+                val old = Library.loadPlaylist(a, name)
+                val have = old.map { it.uri }.toSet()
+                val fresh = tracks.distinctBy { it.uri }.filter { it.uri !in have }
+                if (fresh.isNotEmpty()) Library.savePlaylist(a, name, old + fresh)
+                val skipped = tracks.distinctBy { it.uri }.size - fresh.size
+                a.toast(when {
+                    fresh.isEmpty() -> "\"$name\" already has all these songs"
+                    skipped > 0 -> "Added ${fresh.size} to \"$name\" ($skipped already in it)"
+                    else -> "Added ${fresh.size} to \"$name\""
+                })
+            } else {
+                Library.savePlaylist(a, name, tracks)
+                a.toast("Saved \"$name\" (${tracks.size} items)")
+            }
+        }
+        val askNew = { a.askText("Save playlist", "My playlist") { save(it) } }
+        val names = Library.playlistNames(a)
+        if (names.isEmpty()) { askNew(); return }
+        // "New playlist…" is an action, not a list: accent style, set apart by a double groove.
+        a.woodMenu(null, listOf(NEW_LIST, WOOD_MENU_BREAK) + names, "Save playlist") { if (it == NEW_LIST) askNew() else save(it) }
     }
 
     private fun fileInfo(i: Int) {

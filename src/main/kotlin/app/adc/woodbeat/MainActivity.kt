@@ -176,6 +176,8 @@ class MainActivity : Activity() {
         val logo = ImageView(this).apply {
             setImageBitmap(Skin.bmp(this@MainActivity, R.drawable.logo))
             scaleType = ImageView.ScaleType.FIT_CENTER
+            contentDescription = "About Woodbeat"
+            setOnClickListener { about() }
         }
         // Header row: the trimmed logo fills 96 % of its height (2 % gap top and bottom).
         val rowH = dpi(42f)
@@ -413,10 +415,7 @@ class MainActivity : Activity() {
         io.execute {
             val tracks = list.map { Library.describe(this, it) }
             runOnUiThread {
-                val c = controller ?: return@runOnUiThread
-                val start = c.mediaItemCount
-                enqueue(tracks)
-                playAt(start)
+                enqueue(tracks)?.let { playAt(it) }
             }
         }
     }
@@ -429,11 +428,8 @@ class MainActivity : Activity() {
                 val t = Track(stream, url.substringAfter("://").substringBefore('/'), radio = true)
                 runOnUiThread {
                     busy.hide()
-                    if (playNow) {
-                        val c = controller ?: return@runOnUiThread
-                        val start = c.mediaItemCount
-                        enqueue(listOf(t)); playAt(start)
-                    } else enqueue(listOf(t))
+                    val at = enqueue(listOf(t))
+                    if (playNow && at != null) playAt(at)
                 }
             }
         }
@@ -475,13 +471,30 @@ class MainActivity : Activity() {
 
     private fun count(n: Int) = if (n == 1) "1 item" else "$n items"
 
-    fun enqueue(list: List<Track>) {
-        val c = controller ?: return toast("Player not ready")
-        if (list.isEmpty()) return
-        val wasEmpty = c.mediaItemCount == 0
-        c.addMediaItems(list.map { it.toItem() })
-        if (wasEmpty) c.prepare()
-        toast(if (list.size == 1) "Added: ${list[0].label}" else "Added ${list.size} items")
+    /**
+     * Adds to the end of the playlist, skipping anything (song or station, same URI) already in it, and says so.
+     * Returns the playlist index of list[0] afterwards (newly added or already there), or null.
+     */
+    fun enqueue(list: List<Track>): Int? {
+        val c = controller ?: run { toast("Player not ready"); return null }
+        if (list.isEmpty()) return null
+        val present = (0 until c.mediaItemCount).map { c.getMediaItemAt(it).mediaId }
+        val fresh = list.distinctBy { it.uri }.filter { it.uri !in present }
+        val skipped = list.distinctBy { it.uri }.size - fresh.size
+        val start = c.mediaItemCount
+        if (fresh.isNotEmpty()) {
+            c.addMediaItems(fresh.map { it.toItem() })
+            if (start == 0) c.prepare()
+        }
+        toast(when {
+            fresh.isEmpty() && skipped == 1 -> "\"${list[0].label}\" is already in the playlist"
+            fresh.isEmpty() -> "All $skipped are already in the playlist"
+            skipped > 0 -> "Added ${count(fresh.size)} ($skipped already in the playlist)"
+            fresh.size == 1 -> "Added: ${fresh[0].label}"
+            else -> "Added ${fresh.size} items"
+        })
+        val first = list[0].uri
+        return present.indexOf(first).takeIf { it >= 0 } ?: fresh.indexOfFirst { it.uri == first }.takeIf { it >= 0 }?.let { start + it }
     }
 
     fun playAt(index: Int) {
@@ -546,6 +559,13 @@ class MainActivity : Activity() {
     }
 
     fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_SHORT).show()
+
+    /** Tap on the logo: app name and version (more can go here later). */
+    private fun about() {
+        val p = packageManager.getPackageInfo(packageName, 0)
+        val build = if (android.os.Build.VERSION.SDK_INT >= 28) p.longVersionCode else @Suppress("DEPRECATION") p.versionCode.toLong()
+        info("Woodbeat", "Version ${p.versionName} (build $build)")
+    }
 }
 
 fun LinearLayout.addAll(vararg v: View) = v.forEach { addView(it) }

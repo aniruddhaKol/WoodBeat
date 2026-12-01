@@ -145,7 +145,7 @@ class LibraryPage(private val a: MainActivity) {
                     long = { v -> popup(v, "Play", "Enqueue", "Delete") { when (it) {
                         "Play" -> a.playTracks(tracks); "Enqueue" -> a.enqueue(tracks)
                         else -> a.confirm("Delete playlist", "Delete the saved playlist \"$n\"? This can't be undone.", "DELETE") {
-                            Library.deletePlaylist(a, n); render()
+                            Library.deletePlaylist(a, n); render(); a.toast("Deleted playlist \"$n\"")
                         }
                     } } })
             }
@@ -176,7 +176,10 @@ class LibraryPage(private val a: MainActivity) {
             long = { v -> popup(v, "Play", "Enqueue", "Play next") { when (it) {
                 "Play" -> a.playTracks(s.tracks, i)
                 "Enqueue" -> a.enqueue(listOf(t))
-                else -> a.controller?.let { c -> c.addMediaItem(c.currentMediaItemIndex + 1, t.toItem()); a.toast("Plays next: ${t.label}") }
+                else -> a.controller?.let { c ->
+                    if ((0 until c.mediaItemCount).any { j -> c.getMediaItemAt(j).mediaId == t.uri }) a.toast("\"${t.label}\" is already in the playlist")
+                    else { c.addMediaItem(c.currentMediaItemIndex + 1, t.toItem()); a.toast("Plays next: ${t.label}") }
+                }
             } } })
     }
 
@@ -190,7 +193,7 @@ class LibraryPage(private val a: MainActivity) {
                     "Enqueue" -> a.enqueue(listOf(st))
                     "Rename…" -> a.askText("Rename station", st.title) { n -> stations[i] = st.copy(title = n); Radio.save(a, stations); render() }
                     else -> a.confirm("Delete station", "Remove \"${st.title}\" from your saved stations? This can't be undone.", "DELETE") {
-                        stations.removeAt(i); Radio.save(a, stations); render()
+                        stations.removeAt(i); Radio.save(a, stations); render(); a.toast("Deleted station \"${st.title}\"")
                     }
                 } } })
         }
@@ -206,8 +209,8 @@ class LibraryPage(private val a: MainActivity) {
                     "Enqueue" -> a.enqueue(listOf(st))
                     else -> {
                         val list = Radio.stations(a)
-                        if (list.none { x -> x.uri == st.uri }) { list += st; Radio.save(a, list) }
-                        a.toast("Saved: ${st.title}")
+                        if (list.any { x -> x.uri == st.uri }) a.toast("\"${st.title}\" is already in your stations")
+                        else { list += st; Radio.save(a, list); a.toast("Saved: ${st.title}") }
                     }
                 } } })
         }

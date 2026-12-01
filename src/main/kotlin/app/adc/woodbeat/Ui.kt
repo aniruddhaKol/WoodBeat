@@ -218,6 +218,12 @@ fun Context.pick(title: String, items: List<String>, chosen: (Int) -> Unit) {
     woodMenu(null, items, title) { chosen(items.indexOf(it)) }
 }
 
+/** Menus with more items than this scroll. */
+const val MENU_ROWS = 5
+
+/** Prefix for a woodMenu item that is an action rather than a choice (e.g. "New playlist…"): copper caption. */
+const val WOOD_MENU_ACCENT = "\u0001"
+
 /** Put this between items of a woodMenu to start a new section. */
 const val WOOD_MENU_BREAK = "\u0000break"
 
@@ -257,14 +263,16 @@ class BevelRule(ctx: Context, private val vertical: Boolean = false) : View(ctx)
  */
 fun Context.woodMenu(anchor: View?, items: List<String>, title: String? = null, act: (String) -> Unit) {
     val activity = this as? android.app.Activity ?: return
+    val col = vbox()      // title (fixed) + scrolling list
     val list = vbox()
+    val rows = ArrayList<View>()
     lateinit var popup: android.widget.PopupWindow
     title?.let {
-        list.addView(text(13f, Colors.COPPER, bold = true).apply {
+        col.addView(text(13f, Colors.COPPER, bold = true).apply {
             text = it.uppercase(); letterSpacing = 0.15f; gravity = Gravity.CENTER
             setPadding(dpi(16f), dpi(4f), dpi(16f), dpi(10f))
         }, lp(MATCH, WRAP))
-        list.addView(BevelRule(this), lp(MATCH, WRAP))
+        col.addView(BevelRule(this), lp(MATCH, WRAP))
     }
     var afterBreak = false
     items.forEachIndexed { i, item ->
@@ -277,8 +285,9 @@ fun Context.woodMenu(anchor: View?, items: List<String>, title: String? = null, 
         }
         if (i > 0 && !afterBreak) list.addView(BevelRule(this), lp(MATCH, WRAP))
         afterBreak = false
-        list.addView(text(15f, Colors.IVORY, bold = true).apply {
-            text = item
+        val accent = item.startsWith(WOOD_MENU_ACCENT)
+        val row = text(15f, if (accent) Colors.COPPER else Colors.IVORY, bold = true).apply {
+            text = item.removePrefix(WOOD_MENU_ACCENT)
             letterSpacing = 0.04f
             setPadding(dpi(10f), dpi(10f), dpi(10f), dpi(10f))
             background = android.graphics.drawable.StateListDrawable().apply {
@@ -286,15 +295,46 @@ fun Context.woodMenu(anchor: View?, items: List<String>, title: String? = null, 
                 addState(intArrayOf(), android.graphics.drawable.ColorDrawable(0))
             }
             setOnClickListener { popup.dismiss(); act(item) }
-        }, lp(MATCH, WRAP))
+        }
+        rows += row
+        list.addView(row, lp(MATCH, WRAP))
     }
-    val scroll = android.widget.ScrollView(this).apply { isVerticalScrollBarEnabled = false; addView(list) }
-    val frame = framed(scroll, raised = true, padDp = 11f)
-    val maxH = (resources.displayMetrics.heightPixels * 0.6f).toInt()
+    // More than 5 items: show 5 rows and scroll the rest, with an always-visible copper scrollbar.
+    val scrolls = rows.size > MENU_ROWS
+    val scroll = android.widget.ScrollView(this).apply {
+        isVerticalScrollBarEnabled = scrolls
+        isScrollbarFadingEnabled = false
+        scrollBarStyle = View.SCROLLBARS_INSIDE_OVERLAY
+        isVerticalFadingEdgeEnabled = false
+        if (scrolls) {
+            scrollBarSize = dpi(5f)
+            if (android.os.Build.VERSION.SDK_INT >= 29) {
+                verticalScrollbarThumbDrawable = android.graphics.drawable.GradientDrawable().apply {
+                    setColor(Colors.COPPER); cornerRadius = dp(3f)
+                }
+                verticalScrollbarTrackDrawable = android.graphics.drawable.GradientDrawable().apply {
+                    setColor(0x66000000); cornerRadius = dp(3f)
+                }
+            }
+            list.setPadding(0, 0, dpi(9f), 0) // room for the scrollbar
+        }
+        addView(list)
+    }
+    col.addView(scroll, lp(MATCH, WRAP))
+    val frame = framed(col, raised = true, padDp = 11f)
     // Width = widest caption (measured unconstrained) + frame padding — snug, between 110 dp and 85 % of the screen.
-    list.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
-    val w = (list.measuredWidth + frame.paddingLeft + frame.paddingRight)
+    col.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
+    val w = (col.measuredWidth + frame.paddingLeft + frame.paddingRight)
         .coerceIn(dpi(110f), (resources.displayMetrics.widthPixels * 0.85f).toInt())
+    var maxH = (resources.displayMetrics.heightPixels * 0.6f).toInt()
+    if (scrolls) {
+        // Height of the title plus the first 5 rows (with their dividers), measured at the final width.
+        frame.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED)
+        list.layout(0, 0, list.measuredWidth, list.measuredHeight) // positions the rows so we can read their bottoms
+        val visibleList = rows[MENU_ROWS - 1].bottom
+        maxH = minOf(maxH, frame.paddingTop + frame.paddingBottom + (col.measuredHeight - list.measuredHeight) + visibleList)
+        scroll.layoutParams = lp(MATCH, visibleList)
+    }
     frame.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
         View.MeasureSpec.makeMeasureSpec(maxH, View.MeasureSpec.AT_MOST))
     val h = minOf(frame.measuredHeight, maxH)
