@@ -13,7 +13,7 @@ android {
         minSdk = 26 // Android 8.0
         targetSdk = 36
         versionCode = file("build-number.txt").readText().trim().toInt()
-        versionName = "0.1.9"
+        versionName = "0.1.10"
     }
 
     buildTypes {
