@@ -141,8 +141,11 @@ fun Context.woodDialog(
         enter
     }
     d.setContentView(framed(col, raised = true, padDp = 18f))
+    d.setCanceledOnTouchOutside(true) // tap outside = Cancel; the tap doesn't reach the app behind
     d.window?.apply {
         setBackgroundDrawable(android.graphics.drawable.ColorDrawable(0))
+        addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+        setDimAmount(OVERLAY_DIM)
         setGravity(Gravity.CENTER)
         val w = minOf((resources.displayMetrics.widthPixels * 0.9f).toInt(), dpi(440f))
         setLayout(w, ViewGroup.LayoutParams.WRAP_CONTENT)
@@ -343,7 +346,7 @@ fun Context.woodMenu(anchor: View?, items: List<String>, title: String? = null, 
         elevation = dp(12f)
     }
     val decor = activity.window.decorView
-    if (anchor == null) { popup.showAtLocation(decor, Gravity.CENTER, 0, 0); return }
+    if (anchor == null) { popup.showAtLocation(decor, Gravity.CENTER, 0, 0); popup.dimBehind(); return }
 
     // Place it ourselves so it never touches the screen edge: keep a margin that stays inside the app's
     // panels (page padding 8 dp + frame rim). Menus from right-hand buttons line up with the button's right edge.
@@ -356,6 +359,22 @@ fun Context.woodMenu(anchor: View?, items: List<String>, title: String? = null, 
     val below = loc[1] + anchor.height - dpi(4f)
     val y = if (below + h <= area.bottom - margin) below else (loc[1] - h + dpi(4f)).coerceAtLeast(area.top + margin)
     popup.showAtLocation(decor, Gravity.NO_GRAVITY, x, y)
+    popup.dimBehind()
+}
+
+/** One dim level for everything that sits on top of the app: menus, dialogs, the loader. */
+const val OVERLAY_DIM = 0.4f
+
+/**
+ * Darkens the screen behind a shown menu, like a dialog. The menu is focusable and touch-modal, so a tap
+ * anywhere outside it only closes it and never reaches the button underneath.
+ */
+private fun android.widget.PopupWindow.dimBehind() {
+    val root = contentView.rootView
+    val p = root.layoutParams as? android.view.WindowManager.LayoutParams ?: return
+    p.flags = p.flags or android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND
+    p.dimAmount = OVERLAY_DIM
+    contentView.context.getSystemService(android.view.WindowManager::class.java).updateViewLayout(root, p)
 }
 
 fun Context.info(title: String, body: String) {

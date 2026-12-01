@@ -54,7 +54,7 @@ class Busy(private val activity: Activity) {
             setContentView(box)
             setCancelable(false)
             window?.setBackgroundDrawable(ColorDrawable(android.graphics.Color.TRANSPARENT))
-            window?.setDimAmount(0.6f)
+            window?.setDimAmount(OVERLAY_DIM)
         }
         d.show()
         dialog = d
