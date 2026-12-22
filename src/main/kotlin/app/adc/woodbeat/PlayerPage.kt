@@ -133,7 +133,7 @@ class PlayerPage(private val a: MainActivity) {
 
         // Playlist
         plHeader = SectionHeader(a, "PLAYLIST")
-        view.addView(plHeader, lp(MATCH, WRAP).margins(a, 0f, 6f, 0f, 2f))
+        view.addView(plHeader, lp(MATCH, WRAP).margins(a, 0f, 2f, 0f, 6f))
         val pl = a.vbox()
         list.layoutManager = LinearLayoutManager(a)
         list.adapter = adapter
