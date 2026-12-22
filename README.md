@@ -21,7 +21,7 @@ Captured on the Android emulator, 19 November 2026.
 ## Features
 
 - **Player:** seven-segment time (tap for remaining), scrolling title, kbps / kHz / stereo, spectrum and oscilloscope (tap to switch), seek, volume, balance, play/pause, stop, shuffle and repeat (all / one) with Winamp-style toggle lights.
-- **Playlist:** add files, folders or stream URLs; remove, crop, select; sort, reverse, randomize; save as a new list or add to a saved one, load lists; songs already in a list are never added twice. Tap a song to select it (a station plays), double-tap to play, long-press to select; songs and radio stations can share one list.
+- **Playlist:** add files, folders or stream URLs; remove, crop, select; sort, reverse, randomize; save as a new list or add to a saved one, load lists; songs already in a list are never added twice. Tap a song or station to select it, double-tap to play, long-press to select; songs and radio stations can share one list.
 - **Equalizer:** preamp + 10 bands (60 Hz – 16 kHz), response curve, built-in and custom presets, optional auto-load by genre.
 - **Library:** radio, DLNA (coming soon), all songs, folders, playlists, albums, artists, genres.
 - **Internet radio:** saved stations with a starter list of Indian Bengali stations, radio-browser.info search, Play URL. Pausing a station stops it, so Play rejoins the live broadcast; shuffle and repeat are off while a station plays.

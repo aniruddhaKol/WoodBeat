@@ -428,8 +428,11 @@ class PlayerPage(private val a: MainActivity) {
 
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder {
             val row = a.hbox().apply { setPadding(a.dpi(8f), a.dpi(7f), a.dpi(8f), a.dpi(7f)) }
-            val name = a.text(15f, Colors.LCD, mono = true)
-            val len = a.text(15f, Colors.LCD, mono = true)
+            // Device font (not the LCD monospace); tabular digits keep the length column aligned.
+            val name = a.text(15f, Colors.LCD)
+            val len = a.text(15f, Colors.LCD).apply {
+                fontFeatureSettings = "tnum"
+            }
             row.addView(name, lp(0, WRAP, 1f))
             row.addView(len, lp(WRAP, WRAP).margins(a, 8f, 0f, 0f, 0f))
             row.layoutParams = RecyclerView.LayoutParams(MATCH, WRAP)
@@ -451,14 +454,16 @@ class PlayerPage(private val a: MainActivity) {
                     else -> 0
                 },
             )
-            // Tap: select/unselect a song; a station plays (unless selecting). Double tap: clear selection and play.
-            // Long press: select.
+            // Songs and stations alike: tap selects/unselects, double tap clears the selection and plays,
+            // long press selects.
             val gestures = android.view.GestureDetector(a, object : android.view.GestureDetector.SimpleOnGestureListener() {
                 override fun onDown(e: android.view.MotionEvent) = true
                 override fun onSingleTapConfirmed(e: android.view.MotionEvent): Boolean {
                     val p = h.bindingAdapterPosition
-                    if (p < 0) return true
-                    if (selected.isEmpty() && a.queue.getOrNull(p)?.radio == true) a.playAt(p) else toggleSel(p)
+                    if (p < 0) {
+                        return true
+                    }
+                    toggleSel(p)
                     return true
                 }
                 override fun onDoubleTap(e: android.view.MotionEvent): Boolean {
