@@ -116,6 +116,7 @@ save(button_on_black(sheet.crop((0, 0, half, sheet.height))), "icon_back")
 save(button_on_black(sheet.crop((half, 0, sheet.width, sheet.height))), "icon_back_pressed")
 save(button_on_black(Image.open(IMG / "btn_search.webp")), "icon_search")
 save(button_on_black(Image.open(IMG / "btn_link.webp")), "icon_url")
+save(button_on_black(Image.open(IMG / "btn_close.webp")), "icon_close")
 
 # Library icons supplied as art (All Songs on transparency, DLNA on black)
 def square_crop(im, size):

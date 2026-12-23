@@ -73,6 +73,7 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         WindowCompat.setDecorFitsSystemWindows(window, false)
         Engine.loadDsp(this) // saved EQ/balance before the sliders are built
+        LcdColours.apply(this) // saved display colour before the LCD pieces are built
         playerPage = PlayerPage(this)
         eqPage = EqPage(this)
         libraryPage = LibraryPage(this)
@@ -307,7 +308,21 @@ class MainActivity : Activity() {
         val t = queue.getOrNull(i)
         val label = if (t == null) "Woodbeat" else "${i + 1}. ${playerPage.nowTitle(t)}"
         if (stripTitle.text.toString() != label) stripTitle.text = label
+        stripTitle.setTextColor(Colors.LCD)
         stripPlay.setGlyph(if (c?.isPlaying == true) R.drawable.glyph_pause else R.drawable.glyph_play)
+    }
+
+    /** After the display colour changes: redraw every LCD piece and re-colour texts. */
+    fun recolour() {
+        fun redraw(v: View) {
+            v.invalidate()
+            if (v is ViewGroup) for (i in 0 until v.childCount) redraw(v.getChildAt(i))
+        }
+        playerPage.refreshList()
+        playerPage.tick()
+        updateStrip()
+        redraw(window.decorView)
+        for (p in listOf(playerPage.view, eqPage.view, libraryPage.view)) redraw(p)
     }
 
     fun showPage(tab: Int) {
@@ -318,9 +333,10 @@ class MainActivity : Activity() {
 
     private fun overflow(anchor: View) {
         // About + splash screen come later.
-        woodMenu(anchor, listOf("Play URL…", "Rescan library")) {
+        woodMenu(anchor, listOf("Play URL…", "Rescan library", "Settings…")) {
             when (it) {
                 "Play URL…" -> askUrl(playNow = true)
+                "Settings…" -> showSettings()
                 else -> libraryPage.reload(showBusy = true)
             }
         }
@@ -415,7 +431,7 @@ class MainActivity : Activity() {
         io.execute {
             val tracks = list.map { Library.describe(this, it) }
             runOnUiThread {
-                enqueue(tracks)?.let { playAt(it) }
+                enqueue(tracks) { playAt(it) }
             }
         }
     }
@@ -428,8 +444,7 @@ class MainActivity : Activity() {
                 val t = Track(stream, url.substringAfter("://").substringBefore('/'), radio = true)
                 runOnUiThread {
                     busy.hide()
-                    val at = enqueue(listOf(t))
-                    if (playNow && at != null) playAt(at)
+                    enqueue(listOf(t)) { if (playNow) playAt(it) }
                 }
             }
         }
@@ -472,19 +487,43 @@ class MainActivity : Activity() {
     private fun count(n: Int) = if (n == 1) "1 item" else "$n items"
 
     /**
-     * Adds to the end of the playlist, skipping anything (song or station, same URI) already in it, and says so.
-     * Returns the playlist index of list[0] afterwards (newly added or already there), or null.
+     * True when list is of the other kind than the playlist (stations vs songs). They are never mixed: a failed
+     * stream stops playback instead of moving on, so a mixed list would stall. (DLNA music: decide when it's added.)
      */
-    fun enqueue(list: List<Track>): Int? {
-        val c = controller ?: run { toast("Player not ready"); return null }
-        if (list.isEmpty()) return null
+    fun mixesWithQueue(list: List<Track>) = queue.isNotEmpty() && list.isNotEmpty() && queue[0].radio != list[0].radio
+
+    private fun kind(radio: Boolean, n: Int) = when {
+        radio -> if (n == 1) "1 station" else "$n stations"
+        else -> if (n == 1) "1 song" else "$n songs"
+    }
+
+    /**
+     * Adds to the end of the playlist, skipping anything (song or station, same URI) already in it, and says so.
+     * Then calls then with the playlist index of list[0] (newly added or already there). If list is of the other
+     * kind than the playlist, offers to replace the playlist instead (then gets index 0).
+     */
+    fun enqueue(list: List<Track>, then: ((Int) -> Unit)? = null) {
+        val c = controller ?: run { toast("Player not ready"); return }
+        if (list.isEmpty()) return
+        if (mixesWithQueue(list)) {
+            val have = kind(queue[0].radio, queue.size)
+            confirm("Replace playlist",
+                "Radio stations and songs can't share a playlist. Replace the current playlist ($have) with ${kind(list[0].radio, list.size)}?",
+                "REPLACE") {
+                c.setMediaItems(list.distinctBy { it.uri }.map { it.toItem() }, 0, 0)
+                prepareQuiet(c)
+                toast("Playlist replaced")
+                then?.invoke(0)
+            }
+            return
+        }
         val present = (0 until c.mediaItemCount).map { c.getMediaItemAt(it).mediaId }
         val fresh = list.distinctBy { it.uri }.filter { it.uri !in present }
         val skipped = list.distinctBy { it.uri }.size - fresh.size
         val start = c.mediaItemCount
         if (fresh.isNotEmpty()) {
             c.addMediaItems(fresh.map { it.toItem() })
-            if (start == 0) c.prepare()
+            if (start == 0) prepareQuiet(c)
         }
         toast(when {
             fresh.isEmpty() && skipped == 1 -> "\"${list[0].label}\" is already in the playlist"
@@ -494,7 +533,8 @@ class MainActivity : Activity() {
             else -> "Added ${fresh.size} items"
         })
         val first = list[0].uri
-        return present.indexOf(first).takeIf { it >= 0 } ?: fresh.indexOfFirst { it.uri == first }.takeIf { it >= 0 }?.let { start + it }
+        val at = present.indexOf(first).takeIf { it >= 0 } ?: fresh.indexOfFirst { it.uri == first }.takeIf { it >= 0 }?.let { start + it }
+        if (at != null) then?.invoke(at)
     }
 
     fun playAt(index: Int) {
@@ -503,6 +543,15 @@ class MainActivity : Activity() {
         c.seekToDefaultPosition(index)
         c.prepare()
         c.play()
+    }
+
+    /**
+     * prepare() for an update that shouldn't start playback. Skipped while a station is current and not playing:
+     * preparing it would connect and buffer the stream while the player shows Stop. Play prepares it later.
+     */
+    private fun prepareQuiet(c: MediaController) {
+        val radio = c.currentMediaItem?.mediaMetadata?.extras?.getBoolean("radio") == true
+        if (!radio || c.isPlaying) c.prepare()
     }
 
     fun playPause() {
@@ -523,7 +572,7 @@ class MainActivity : Activity() {
         val items = order.map { queue[it].toItem() }
         if (items.isEmpty()) { c.clearMediaItems(); return }
         c.setMediaItems(items, if (newCur >= 0) newCur else 0, if (newCur >= 0) pos else 0)
-        c.prepare()
+        prepareQuiet(c)
     }
 
     fun removeIndices(indices: Collection<Int>) {
@@ -547,7 +596,7 @@ class MainActivity : Activity() {
         val list = List(a.length()) { Track.fromJson(a.getJSONObject(it)) }
         val idx = p.getInt("queue_index", 0).coerceIn(0, list.size - 1)
         c.setMediaItems(list.map { it.toItem() }, idx, p.getLong("queue_pos", 0))
-        c.prepare()
+        prepareQuiet(c)
     }
 
     /** True when the phone is on Wi-Fi or Ethernet (a local network DLNA servers can be on). */

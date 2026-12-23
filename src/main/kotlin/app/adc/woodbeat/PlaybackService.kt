@@ -54,7 +54,11 @@ class PlaybackService : MediaSessionService() {
                 if (playWhenReady || player.playbackState == Player.STATE_IDLE) return
                 val radio = player.currentMediaItem?.mediaMetadata?.extras?.getBoolean("radio") == true ||
                     player.isCurrentMediaItemLive
-                if (radio) player.stop()
+                if (radio) {
+                    // Same as the Stop button: back to 0:00 on this station
+                    player.stop()
+                    player.seekTo(player.currentMediaItemIndex, 0)
+                }
             }
         })
 

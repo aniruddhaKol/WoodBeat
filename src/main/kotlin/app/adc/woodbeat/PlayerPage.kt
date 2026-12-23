@@ -156,7 +156,7 @@ class PlayerPage(private val a: MainActivity) {
         sel.setOnClickListener { menu(it, "Select all", "Select none", "Invert selection") { selAction(it) } }
         val listOpts = listOf("New list", "Save list…", "Load list…")
         misc.setOnClickListener {
-            menu(it, "Sort by title", "Sort by artist", "Reverse list", "Randomize list", "File info…", WOOD_MENU_BREAK, *listOpts.toTypedArray()) { c ->
+            a.woodMenuPair(it, listOpts, listOf("Sort by title", "Sort by artist", "Reverse list", "Randomize list", "Info…")) { c ->
                 if (c in listOpts) optsAction(c) else miscAction(c)
             }
         }
@@ -263,9 +263,13 @@ class PlayerPage(private val a: MainActivity) {
     private fun saveList() {
         if (a.queue.isEmpty()) { a.toast("The playlist is empty"); return }
         val tracks = a.queue.toList()
-        val save = { name: String ->
+        val save = save@{ name: String ->
             if (name in Library.playlistNames(a)) {
                 val old = Library.loadPlaylist(a, name)
+                if (old.isNotEmpty() && old[0].radio != tracks[0].radio) {
+                    a.toast("\"$name\" holds ${if (old[0].radio) "stations" else "songs"} — they can't be mixed")
+                    return@save
+                }
                 val have = old.map { it.uri }.toSet()
                 val fresh = tracks.distinctBy { it.uri }.filter { it.uri !in have }
                 if (fresh.isNotEmpty()) Library.savePlaylist(a, name, old + fresh)
@@ -368,6 +372,8 @@ class PlayerPage(private val a: MainActivity) {
     }
 
     fun tick() {
+        title.setTextColor(Colors.LCD)
+        channels.setTextColor(Colors.LCD_BRIGHT)
         val c = a.controller
         if (c == null) {
             time.update(LcdTime.State.STOP, 0, false)

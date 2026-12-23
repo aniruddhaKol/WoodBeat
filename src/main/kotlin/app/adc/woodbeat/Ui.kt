@@ -93,46 +93,62 @@ fun fmt(ms: Long): String {
 fun Context.woodDialog(
     title: String,
     body: View,
-    positive: String,
+    positive: String?,                   // null: no button row (e.g. a dialog closed by an × in the title row)
     negative: String? = "CANCEL",
     keyboard: Boolean = false,
     titleExtra: View? = null,            // optional control on the right of the title row (e.g. a switch)
     subtitle: String? = null,            // optional small second title line (e.g. the data source)
+    closeX: Boolean = false,             // × at the right of the title row that closes the dialog
     onPositive: () -> Boolean,
 ): android.app.Dialog {
     val d = android.app.Dialog(this)
     d.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
     val col = vbox()
-    // Title row: left-aligned title (wraps if needed); with an extra control, each side gets at most half the width
-    val titleText = android.text.SpannableStringBuilder(title.uppercase())
+    // Title row: left-aligned title in proper case (wraps if needed); with an extra control, each side gets at most
+    // half the width
+    val titleText = android.text.SpannableStringBuilder(title)
     subtitle?.let {
         val start = titleText.length + 1
-        titleText.append("\n").append(it.uppercase())
+        titleText.append("\n").append(it)
         titleText.setSpan(android.text.style.RelativeSizeSpan(0.6f), start, titleText.length, 0)
         titleText.setSpan(android.text.style.ForegroundColorSpan(Colors.IVORY_DIM), start, titleText.length, 0)
     }
     val titleView = text(14f, Colors.COPPER, bold = true).lcdSize(14f).apply {
-        text = titleText; letterSpacing = 0.1f; gravity = Gravity.START or Gravity.CENTER_VERTICAL
+        text = titleText; letterSpacing = 0.03f; gravity = Gravity.START or Gravity.CENTER_VERTICAL
         isSingleLine = false; maxLines = 3; ellipsize = null
     }
     val titleRow = hbox(Gravity.CENTER_VERTICAL)
-    if (titleExtra == null) titleRow.addView(titleView, lp(0, WRAP, 1f))
-    else {
-        titleRow.addView(titleView, lp(0, WRAP, 1f))
+    titleRow.addView(titleView, lp(0, WRAP, 1f))
+    if (titleExtra != null) {
         titleRow.addView(FrameLayout(this).apply {
             addView(titleExtra, FrameLayout.LayoutParams(WRAP, WRAP, Gravity.END or Gravity.CENTER_VERTICAL))
         }, lp(0, WRAP, 1f).margins(this, 8f, 0f, 0f, 0f))
     }
+    if (closeX) {
+        // Wooden × button (user art, images/btn_close.webp)
+        titleRow.addView(android.widget.ImageView(this).apply {
+            setImageBitmap(Skin.bmp(this@woodDialog, R.drawable.icon_close))
+            scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
+            contentDescription = "Close"
+            setOnTouchListener { v, e ->
+                v.alpha = if (e.action == android.view.MotionEvent.ACTION_DOWN) 0.7f else 1f
+                false
+            }
+            setOnClickListener { d.dismiss() }
+        }, lp(dpi(34f), dpi(34f)).margins(this, 10f, 0f, 0f, 0f))
+    }
     col.addView(titleRow, lp(MATCH, WRAP).margins(this, 4f, 2f, 4f, 10f))
     col.addView(BevelRule(this), lp(MATCH, WRAP))
     col.addView(body, lp(MATCH, WRAP).margins(this, 4f, 14f, 4f, 16f))
-    val row = hbox(Gravity.END or Gravity.CENTER_VERTICAL)
-    // Cancel is the secondary action: same plaque, dimmed caption
-    negative?.let { n -> row.addView(Plaque(this, n, 12f).apply { secondary = true; setOnClickListener { d.dismiss() } },
-        lp(WRAP, dpi(36f)).margins(this, 0f, 0f, 8f, 0f)) }
     val submit = { if (onPositive()) d.dismiss() }
-    row.addView(Plaque(this, positive, 12f).apply { setOnClickListener { submit() } }, lp(WRAP, dpi(36f)))
-    col.addView(row, lp(MATCH, WRAP))
+    if (positive != null) {
+        val row = hbox(Gravity.END or Gravity.CENTER_VERTICAL)
+        // Cancel is the secondary action: same plaque, dimmed caption
+        negative?.let { n -> row.addView(Plaque(this, n, 12f).apply { secondary = true; setOnClickListener { d.dismiss() } },
+            lp(WRAP, dpi(36f)).margins(this, 0f, 0f, 8f, 0f)) }
+        row.addView(Plaque(this, positive, 12f).apply { setOnClickListener { submit() } }, lp(WRAP, dpi(36f)))
+        col.addView(row, lp(MATCH, WRAP))
+    }
     // Enter / Done on the keyboard does the same as the main button
     (body as? EditText)?.setOnEditorActionListener { _, id, ev ->
         val enter = id == android.view.inputmethod.EditorInfo.IME_ACTION_DONE ||
@@ -272,7 +288,7 @@ fun Context.woodMenu(anchor: View?, items: List<String>, title: String? = null, 
     lateinit var popup: android.widget.PopupWindow
     title?.let {
         col.addView(text(13f, Colors.COPPER, bold = true).apply {
-            text = it.uppercase(); letterSpacing = 0.15f; gravity = Gravity.CENTER
+            text = it; letterSpacing = 0.03f; gravity = Gravity.CENTER
             setPadding(dpi(16f), dpi(4f), dpi(16f), dpi(10f))
         }, lp(MATCH, WRAP))
         col.addView(BevelRule(this), lp(MATCH, WRAP))
@@ -288,17 +304,7 @@ fun Context.woodMenu(anchor: View?, items: List<String>, title: String? = null, 
         }
         if (i > 0 && !afterBreak) list.addView(BevelRule(this), lp(MATCH, WRAP))
         afterBreak = false
-        val accent = item.startsWith(WOOD_MENU_ACCENT)
-        val row = text(15f, if (accent) Colors.COPPER else Colors.IVORY, bold = true).apply {
-            text = item.removePrefix(WOOD_MENU_ACCENT)
-            letterSpacing = 0.04f
-            setPadding(dpi(10f), dpi(10f), dpi(10f), dpi(10f))
-            background = android.graphics.drawable.StateListDrawable().apply {
-                addState(intArrayOf(android.R.attr.state_pressed), android.graphics.drawable.ColorDrawable(0x55D98A4E))
-                addState(intArrayOf(), android.graphics.drawable.ColorDrawable(0))
-            }
-            setOnClickListener { popup.dismiss(); act(item) }
-        }
+        val row = menuRow(item) { popup.dismiss(); act(item) }
         rows += row
         list.addView(row, lp(MATCH, WRAP))
     }
@@ -362,8 +368,65 @@ fun Context.woodMenu(anchor: View?, items: List<String>, title: String? = null, 
     popup.dimBehind()
 }
 
+/** One wooden menu row: ivory caption (copper when accented), pressed highlight. */
+private fun Context.menuRow(item: String, onTap: () -> Unit) =
+    text(15f, if (item.startsWith(WOOD_MENU_ACCENT)) Colors.COPPER else Colors.IVORY, bold = true).apply {
+        text = item.removePrefix(WOOD_MENU_ACCENT)
+        letterSpacing = 0.04f
+        setPadding(dpi(10f), dpi(10f), dpi(10f), dpi(10f))
+        background = android.graphics.drawable.StateListDrawable().apply {
+            addState(intArrayOf(android.R.attr.state_pressed), android.graphics.drawable.ColorDrawable(0x55D98A4E))
+            addState(intArrayOf(), android.graphics.drawable.ColorDrawable(0))
+        }
+        setOnClickListener { onTap() }
+    }
+
+/**
+ * Two wooden menus shown side by side as one pop-up (left and right panels, same width),
+ * placed like woodMenu: lined up with the anchor and kept clear of the screen edges.
+ */
+fun Context.woodMenuPair(anchor: View, left: List<String>, right: List<String>, act: (String) -> Unit) {
+    val activity = this as? android.app.Activity ?: return
+    lateinit var popup: android.widget.PopupWindow
+    val gap = dpi(8f)
+    val panels = listOf(left, right).map { items ->
+        val list = vbox()
+        items.forEachIndexed { i, item ->
+            if (i > 0) list.addView(BevelRule(this), lp(MATCH, WRAP))
+            list.addView(menuRow(item) { popup.dismiss(); act(item) }, lp(MATCH, WRAP))
+        }
+        list to framed(list, raised = true, padDp = 11f)
+    }
+    val screenW = resources.displayMetrics.widthPixels
+    val panelW = panels.maxOf { (list, frame) ->
+        list.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
+        list.measuredWidth + frame.paddingLeft + frame.paddingRight
+    }.coerceIn(dpi(110f), ((screenW * 0.92f).toInt() - gap) / 2)
+    val row = hbox(Gravity.TOP)
+    panels.forEachIndexed { i, (_, frame) ->
+        row.addView(frame, lp(panelW, WRAP).margins(this, if (i > 0) 8f else 0f, 0f, 0f, 0f))
+    }
+    val w = panelW * 2 + gap
+    row.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED)
+    val h = row.measuredHeight
+    popup = android.widget.PopupWindow(row, w, h, true).apply {
+        setBackgroundDrawable(android.graphics.drawable.ColorDrawable(0))
+        elevation = dp(12f)
+    }
+    val decor = activity.window.decorView
+    val area = android.graphics.Rect().also { decor.getWindowVisibleDisplayFrame(it) }
+    val margin = dpi(16f)
+    val loc = IntArray(2).also { anchor.getLocationInWindow(it) }
+    val rightHalf = loc[0] + anchor.width / 2 > area.centerX()
+    val x = (if (rightHalf) loc[0] + anchor.width - w else loc[0]).coerceIn(area.left + margin, area.right - margin - w)
+    val below = loc[1] + anchor.height - dpi(4f)
+    val y = if (below + h <= area.bottom - margin) below else (loc[1] - h + dpi(4f)).coerceAtLeast(area.top + margin)
+    popup.showAtLocation(decor, Gravity.NO_GRAVITY, x, y)
+    popup.dimBehind()
+}
+
 /** One dim level for everything that sits on top of the app: menus, dialogs, the loader. */
-const val OVERLAY_DIM = 0.4f
+const val OVERLAY_DIM = 0.52f
 
 /**
  * Darkens the screen behind a shown menu, like a dialog. The menu is focusable and touch-modal, so a tap
@@ -379,7 +442,7 @@ private fun android.widget.PopupWindow.dimBehind() {
 
 fun Context.info(title: String, body: String) {
     val msg = text(14f, Colors.IVORY).apply { text = body; isSingleLine = false; maxLines = 20; setTextIsSelectable(true) }
-    woodDialog(title, msg, "OK", negative = null) { true }
+    woodDialog(title, msg, positive = null, negative = null, closeX = true) { true }
 }
 
 /** Thin dark lines between list rows. */

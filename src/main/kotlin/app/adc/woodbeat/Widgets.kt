@@ -26,16 +26,17 @@ import kotlin.math.roundToInt
 // ---------------------------------------------------------------- basics
 
 object Colors {
-    const val LCD = 0xFF3FE03F.toInt()
-    const val LCD_BRIGHT = 0xFF9CFF7A.toInt()
-    const val LCD_DIM = 0xFF163A16.toInt()
-    const val LCD_GHOST = 0xFF0E220E.toInt()
+    // Display colours: set from the chosen LcdColour (Settings); green by default.
+    var LCD = 0xFF3FE03F.toInt()
+    var LCD_BRIGHT = 0xFF9CFF7A.toInt()
+    var LCD_GHOST = 0xFF0E220E.toInt()
+    var LED_OFF = 0xFF2A4A22.toInt()
+    var ROW_PLAYING = 0xFF1E4A12.toInt()
     const val IVORY = 0xFFF2D7A6.toInt()
     const val IVORY_DIM = 0xFF9C7A55.toInt()
     const val COPPER = 0xFFD98A4E.toInt()
     const val YELLOW = 0xFFE8D42A.toInt()
     const val ORANGE = 0xFFF08A24.toInt()
-    const val ROW_PLAYING = 0xFF1E4A12.toInt()
     const val ROW_SELECTED = 0xFF4A2A12.toInt()
 }
 
@@ -153,7 +154,7 @@ class WoodButton(ctx: Context, glyph: Int, private val square: Boolean = true) :
             val x = left + s * 0.17f; val y = top + s * 0.17f
             rect.set(x, y, x + l, y + l)
             val on = lit && isEnabled                              // disabled = light off, whatever the setting
-            led.color = if (on) Colors.LCD_BRIGHT else 0xFF2A4A22.toInt()
+            led.color = if (on) Colors.LCD_BRIGHT else Colors.LED_OFF
             led.setShadowLayer(if (on) s * 0.06f else 0.01f, 0f, 0f, if (on) 0xCC9CFF7A.toInt() else 0)
             led.alpha = if (isEnabled) 255 else 110
             ledEdge.alpha = if (isEnabled) 255 else 90
@@ -253,7 +254,7 @@ class Plaque(ctx: Context, text: String, private val sizeSp: Float = 13f) : View
             val l = height * 0.26f
             val x = dp(9f); val y = (height - l) / 2f
             val r = RectF(x, y, x + l, y + l)
-            ledFill.color = if (lit) Colors.LCD_BRIGHT else 0xFF2A4A22.toInt()
+            ledFill.color = if (lit) Colors.LCD_BRIGHT else Colors.LED_OFF
             ledFill.setShadowLayer(if (lit) l * 0.45f else 0.01f, 0f, 0f, if (lit) 0xCC9CFF7A.toInt() else 0)
             canvas.drawRoundRect(r, l * 0.15f, l * 0.15f, ledFill)
             ledEdge.strokeWidth = dp(1f)
@@ -411,8 +412,8 @@ class LcdTime(ctx: Context) : View(ctx) {
     var state = State.STOP
     var seconds = 0L
     var remaining = false
-    private val on = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Colors.LCD }
-    private val ghost = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Colors.LCD_GHOST }
+    private val on = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val ghost = Paint(Paint.ANTI_ALIAS_FLAG)
     private val path = Path()
     private val r = RectF()
 
@@ -432,6 +433,8 @@ class LcdTime(ctx: Context) : View(ctx) {
     }
 
     override fun onDraw(canvas: Canvas) {
+        on.color = Colors.LCD
+        ghost.color = Colors.LCD_GHOST
         val h = height.toFloat()
         val dh = h * 0.86f
         val top = (h - dh) / 2
@@ -496,10 +499,11 @@ class Spectrum(ctx: Context) : View(ctx) {
     private val peaks = FloatArray(WoodDsp.BARS)
     private val peakAge = IntArray(WoodDsp.BARS)
     private val p = Paint()
-    private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Colors.LCD; style = Paint.Style.STROKE; strokeWidth = ctx.dp(1.6f) }
+    private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = ctx.dp(1.6f) }
     private val path = Path()
 
     override fun onDraw(canvas: Canvas) {
+        line.color = Colors.LCD
         when (mode) {
             0 -> drawBars(canvas)
             1 -> drawWave(canvas)
@@ -552,17 +556,23 @@ class Spectrum(ctx: Context) : View(ctx) {
 
 /** Small EQ response curve. */
 class EqGraph(ctx: Context) : View(ctx) {
-    private val grid = Paint().apply { color = Colors.LCD_GHOST; strokeWidth = ctx.dp(1f) }
+    private val grid = Paint().apply { strokeWidth = ctx.dp(1f) }
+    private var curveLcd = 0
     private val pre = Paint().apply { color = 0x88C8A050.toInt(); strokeWidth = ctx.dp(1f) }
     private val curve = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = ctx.dp(2f) }
     private val path = Path()
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
-        curve.shader = LinearGradient(0f, 0f, 0f, h.toFloat(),
-            intArrayOf(Colors.ORANGE, Colors.YELLOW, Colors.LCD, Colors.YELLOW, Colors.ORANGE), null, Shader.TileMode.CLAMP)
+        curveLcd = 0
     }
 
     override fun onDraw(canvas: Canvas) {
+        grid.color = Colors.LCD_GHOST
+        if (curveLcd != Colors.LCD) {
+            curveLcd = Colors.LCD
+            curve.shader = LinearGradient(0f, 0f, 0f, height.toFloat(),
+                intArrayOf(Colors.ORANGE, Colors.YELLOW, Colors.LCD, Colors.YELLOW, Colors.ORANGE), null, Shader.TileMode.CLAMP)
+        }
         val d = Engine.dsp
         val h = height.toFloat(); val w = width.toFloat()
         canvas.drawLine(0f, h / 2, w, h / 2, grid)

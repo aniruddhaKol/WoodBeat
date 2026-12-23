@@ -177,7 +177,8 @@ class LibraryPage(private val a: MainActivity) {
                 "Play" -> a.playTracks(s.tracks, i)
                 "Enqueue" -> a.enqueue(listOf(t))
                 else -> a.controller?.let { c ->
-                    if ((0 until c.mediaItemCount).any { j -> c.getMediaItemAt(j).mediaId == t.uri }) a.toast("\"${t.label}\" is already in the playlist")
+                    if (a.mixesWithQueue(listOf(t))) a.enqueue(listOf(t))
+                    else if ((0 until c.mediaItemCount).any { j -> c.getMediaItemAt(j).mediaId == t.uri }) a.toast("\"${t.label}\" is already in the playlist")
                     else { c.addMediaItem(c.currentMediaItemIndex + 1, t.toItem()); a.toast("Plays next: ${t.label}") }
                 }
             } } })
