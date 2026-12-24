@@ -135,11 +135,17 @@ fun Context.woodDialog(
                 false
             }
             setOnClickListener { d.dismiss() }
-        }, lp(dpi(34f), dpi(34f)).margins(this, 10f, 0f, 0f, 0f))
+        }, lp(dpi(28f), dpi(28f)).margins(this, 10f, 0f, 0f, 0f))
     }
-    col.addView(titleRow, lp(MATCH, WRAP).margins(this, 4f, 2f, 4f, 10f))
+    // A × title row is kept low (the button sets its height); no button row = no extra space under the body
+    if (closeX) {
+        col.addView(titleRow, lp(MATCH, WRAP).margins(this, 4f, 0f, 2f, 6f))
+    } else {
+        col.addView(titleRow, lp(MATCH, WRAP).margins(this, 4f, 2f, 4f, 10f))
+    }
     col.addView(BevelRule(this), lp(MATCH, WRAP))
-    col.addView(body, lp(MATCH, WRAP).margins(this, 4f, 14f, 4f, 16f))
+    val bodyBottom = if (positive == null) 0f else 16f
+    col.addView(body, lp(MATCH, WRAP).margins(this, 4f, 14f, 4f, bodyBottom))
     val submit = { if (onPositive()) d.dismiss() }
     if (positive != null) {
         val row = hbox(Gravity.END or Gravity.CENTER_VERTICAL)

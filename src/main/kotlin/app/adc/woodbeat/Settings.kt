@@ -383,7 +383,7 @@ fun MainActivity.showSettings() {
         highlightColor = 0
     }
     legal.addView(legalText, lp(0, WRAP, 1f).margins(this, 12f, 0f, 0f, 0f))
-    col.addView(legal, lp(MATCH, WRAP).margins(this, 0f, 12f, 0f, 4f))
+    col.addView(legal, lp(MATCH, WRAP).margins(this, 0f, 7f, 0f, 0f))
 
     // Closed by the × in the title row (or a tap outside); no button row.
     woodDialog("Settings", col, positive = null, negative = null, closeX = true) { true }
