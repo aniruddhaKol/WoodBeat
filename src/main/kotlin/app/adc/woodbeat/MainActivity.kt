@@ -178,7 +178,15 @@ class MainActivity : Activity() {
             setImageBitmap(Skin.bmp(this@MainActivity, R.drawable.logo))
             scaleType = ImageView.ScaleType.FIT_CENTER
             contentDescription = "About Woodbeat"
-            setOnClickListener { about() }
+            // A quick second tap must not open the About box twice.
+            var lastTap = 0L
+            setOnClickListener {
+                val now = android.os.SystemClock.uptimeMillis()
+                if (now - lastTap > 1000) {
+                    about()
+                }
+                lastTap = now
+            }
         }
         // Header row: the trimmed logo fills 96 % of its height (2 % gap top and bottom).
         val rowH = dpi(42f)
@@ -190,32 +198,6 @@ class MainActivity : Activity() {
             setOnClickListener { overflow(it) }
         }
         logoBar.addView(more, FrameLayout.LayoutParams(moreW, rowH, Gravity.END or Gravity.CENTER_VERTICAL))
-        // Maker's stamp: full opacity, slightly tilted, starting under the logo's right ornament tip, low in the row.
-        val stampBmp = Skin.bmp(this, R.drawable.stamp)
-        val stamp = ImageView(this).apply {
-            setImageBitmap(stampBmp)
-            scaleType = ImageView.ScaleType.FIT_CENTER
-            alpha = 1f
-            rotation = -6f
-        }
-        logoBar.addView(stamp, FrameLayout.LayoutParams(0, 0, Gravity.START or Gravity.CENTER_VERTICAL))
-        logoBar.addOnLayoutChangeListener { v, l, _, r, _, ol, _, or_, _ ->
-            if (r - l == or_ - ol && stamp.width > 0) return@addOnLayoutChangeListener
-            val w = r - l
-            val d = logo.drawable ?: return@addOnLayoutChangeListener
-            val logoW = minOf(w.toFloat(), logo.height * d.intrinsicWidth.toFloat() / d.intrinsicHeight)
-            // Visible ends: the ornament tip sits at 98 % of the logo image; the ⋮ dots are ~17 dp from the right edge.
-            val gapStart = (w - logoW) / 2f + logoW * 0.98f
-            val gapEnd = w - dp(21f)
-            val sw = minOf(dp(62f), gapEnd - gapStart - dp(2f)).toInt().coerceAtLeast(dpi(30f))
-            val sh = sw * stampBmp.height / stampBmp.width
-            v.post {
-                stamp.layoutParams = FrameLayout.LayoutParams(sw, sh, Gravity.START or Gravity.CENTER_VERTICAL)
-                // Starts just under the logo's right ornament tip, low in the row (fine-tuned on the phone).
-                stamp.translationX = gapStart - dp(2f)
-                stamp.translationY = dp(10.9f)
-            }
-        }
         root.addView(logoBar, lp(MATCH, rowH))
 
         val cfg = resources.configuration

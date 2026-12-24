@@ -390,8 +390,14 @@ class PlayerPage(private val a: MainActivity) {
             else -> LcdTime.State.STOP
         }
         val live = t?.radio == true || c.isCurrentMediaItemLive
-        val secs = if (remainingMode && dur > 0 && !live) (dur - pos) / 1000 else pos / 1000
-        time.update(state, secs, remainingMode && dur > 0 && !live)
+        // Stopped: the LCD reads 0:00, also in remaining-time mode (no "-" and full length)
+        val countDown = remainingMode && dur > 0 && !live && state != LcdTime.State.STOP
+        val secs = when {
+            state == LcdTime.State.STOP -> 0
+            countDown -> (dur - pos) / 1000
+            else -> pos / 1000
+        }
+        time.update(state, secs, countDown)
 
         val label = if (t == null) "Woodbeat — ADD songs or open the LIBRARY" else "${i + 1}. ${nowTitle(t)}"
         if (title.text.toString() != label) title.text = label
@@ -409,6 +415,9 @@ class PlayerPage(private val a: MainActivity) {
             else -> "${bitrate ?: "--"}kbps ${rate?.let { (it + 500) / 1000 } ?: "--"}kHz"
         }
         kbps.setTextColor(if (a.lastError != null) Colors.ORANGE else Colors.LCD)
+        // BUFFERING… / NO CONNECTION blink (500 ms on, 500 ms off) so a stalled stream is noticed.
+        val blink = a.lastError == "NO CONNECTION" || (a.lastError == null && c.playbackState == Player.STATE_BUFFERING)
+        kbps.alpha = if (blink && (android.os.SystemClock.uptimeMillis() / 500) % 2 == 0L) 0f else 1f
         val ch = f?.channelCount ?: 0
         val chText = if (t == null || a.lastError != null) "" else if (ch >= 2) "stereo" else if (ch == 1) "mono" else ""
         if (channels.text.toString() != chText) channels.text = chText

@@ -172,16 +172,28 @@ class LibraryPage(private val a: MainActivity) {
     private fun songRows(s: Screen.Songs): List<Row> = s.tracks.mapIndexed { i, t ->
         Row(R.drawable.glyph_song, t.title, listOf(t.artist, t.album).filter { it.isNotBlank() }.joinToString(" · "),
             if (t.radio) "LIVE" else fmt(t.durationMs),
-            click = { a.playTracks(s.tracks, i) },
-            long = { v -> popup(v, "Play", "Enqueue", "Play next") { when (it) {
-                "Play" -> a.playTracks(s.tracks, i)
+            click = { playOne(t) },
+            long = { v -> popup(v, "Play", "Enqueue", "Play next", "Play all", "Enqueue all") { when (it) {
+                "Play" -> playOne(t)
                 "Enqueue" -> a.enqueue(listOf(t))
+                "Play all" -> a.playTracks(s.tracks, i)
+                "Enqueue all" -> a.enqueue(s.tracks)
                 else -> a.controller?.let { c ->
                     if (a.mixesWithQueue(listOf(t))) a.enqueue(listOf(t))
                     else if ((0 until c.mediaItemCount).any { j -> c.getMediaItemAt(j).mediaId == t.uri }) a.toast("\"${t.label}\" is already in the playlist")
                     else { c.addMediaItem(c.currentMediaItemIndex + 1, t.toItem()); a.toast("Plays next: ${t.label}") }
                 }
             } } })
+    }
+
+    /** Plays just this song: jumps to it if it's already in the playlist, else replaces the playlist with it. */
+    private fun playOne(t: Track) {
+        val at = a.queue.indexOfFirst { it.uri == t.uri }
+        if (at >= 0) {
+            a.playAt(at)
+        } else {
+            a.playTracks(listOf(t))
+        }
     }
 
     private fun stationRows(): List<Row> {
