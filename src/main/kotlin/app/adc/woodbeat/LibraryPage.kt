@@ -15,6 +15,10 @@ class LibraryPage(private val a: MainActivity) {
     private class Row(
         val icon: Int, val title: String, val sub: String = "", val right: String = "", val chevron: Boolean = false,
         val click: () -> Unit, val long: ((View) -> Unit)? = null,
+        /** A notice ("No music here"): fills the list, text centred and blinking so it is noticed. */
+        val notice: Boolean = false,
+        /** Rows that play (songs, stations): like the playlist, a tap highlights, a double tap runs click, a long press runs long. */
+        val doubleTap: Boolean = false,
     )
 
     private sealed class Screen(val title: String) {
@@ -23,6 +27,8 @@ class LibraryPage(private val a: MainActivity) {
         class Songs(title: String, val tracks: List<Track>, val playlistName: String? = null) : Screen(title)
         object Stations : Screen("Radio")
         class Results(val query: String, val tracks: List<Track>) : Screen("“$query”")
+        class DlnaServers(val servers: List<Dlna.Server>) : Screen("DLNA")
+        class DlnaFolder(title: String, val server: Dlna.Server, val entries: List<Dlna.Entry>) : Screen(title)
     }
 
     val view: LinearLayout = a.vbox()
@@ -35,6 +41,8 @@ class LibraryPage(private val a: MainActivity) {
     private val list = RecyclerView(a)
     private val adapter = Adapter()
     private var loading = false
+    /** The row a single tap highlighted (double-tap rows only); -1 for none. */
+    private var highlighted = -1
 
     init { build() }
 
@@ -72,6 +80,19 @@ class LibraryPage(private val a: MainActivity) {
         return true
     }
 
+    /** Back to the library's home (Radio, DLNA, All Songs, …) from any depth. */
+    fun home() {
+        if (stack.size <= 1) {
+            list.scrollToPosition(0)
+            return
+        }
+        while (stack.size > 1) {
+            stack.removeAt(stack.size - 1)
+        }
+        render()
+        list.scrollToPosition(0)
+    }
+
     private fun open(s: Screen) { stack += s; render(); list.scrollToPosition(0) }
 
     /** Ready-made icon button art (search, URL). */
@@ -87,6 +108,7 @@ class LibraryPage(private val a: MainActivity) {
     }
 
     private fun render() {
+        highlighted = -1
         val s = stack.last()
         nav.visibility = if (s is Screen.Root) View.GONE else View.VISIBLE
         heading.text = s.title
@@ -105,6 +127,15 @@ class LibraryPage(private val a: MainActivity) {
                 stationRows()
             }
             is Screen.Results -> resultRows(s)
+            is Screen.DlnaServers -> serverRows(s)
+            is Screen.DlnaFolder -> {
+                val songs = s.entries.filterIsInstance<Dlna.Entry.Song>().map { it.track }
+                if (songs.isNotEmpty()) {
+                    glyphAction(R.drawable.glyph_play, "Play all") { a.playTracks(songs) }
+                    glyphAction(R.drawable.glyph_plus, "Add all to playlist") { a.enqueue(songs) }
+                }
+                dlnaRows(s, songs)
+            }
         }
         adapter.notifyDataSetChanged()
     }
@@ -169,22 +200,28 @@ class LibraryPage(private val a: MainActivity) {
         }
     }
 
-    private fun songRows(s: Screen.Songs): List<Row> = s.tracks.mapIndexed { i, t ->
+    private fun songRows(s: Screen.Songs): List<Row> = s.tracks.mapIndexed { i, t -> songRow(t, s.tracks, i) }
+
+    /**
+     * One song in a list of songs (local or DLNA): like the playlist, a tap highlights it, a double tap plays it and a
+     * long press offers play / enqueue / play next / all.
+     */
+    private fun songRow(t: Track, all: List<Track>, i: Int): Row =
         Row(R.drawable.glyph_song, t.title, listOf(t.artist, t.album).filter { it.isNotBlank() }.joinToString(" · "),
-            if (t.radio) "LIVE" else fmt(t.durationMs),
+            if (t.radio) "LIVE" else if (t.durationMs > 0) fmt(t.durationMs) else "",
             click = { playOne(t) },
             long = { v -> popup(v, "Play", "Enqueue", "Play next", "Play all", "Enqueue all") { when (it) {
                 "Play" -> playOne(t)
                 "Enqueue" -> a.enqueue(listOf(t))
-                "Play all" -> a.playTracks(s.tracks, i)
-                "Enqueue all" -> a.enqueue(s.tracks)
+                "Play all" -> a.playTracks(all, i)
+                "Enqueue all" -> a.enqueue(all)
                 else -> a.controller?.let { c ->
                     if (a.mixesWithQueue(listOf(t))) a.enqueue(listOf(t))
                     else if ((0 until c.mediaItemCount).any { j -> c.getMediaItemAt(j).mediaId == t.uri }) a.toast("\"${t.label}\" is already in the playlist")
                     else { c.addMediaItem(c.currentMediaItemIndex + 1, t.toItem()); a.toast("Plays next: ${t.label}") }
                 }
-            } } })
-    }
+            } } },
+            doubleTap = true)
 
     /** Plays just this song: jumps to it if it's already in the playlist, else replaces the playlist with it. */
     private fun playOne(t: Track) {
@@ -208,7 +245,8 @@ class LibraryPage(private val a: MainActivity) {
                     else -> a.confirm("Delete station", "Remove \"${st.title}\" from your saved stations? This can't be undone.", "DELETE") {
                         stations.removeAt(i); Radio.save(a, stations); render(); a.toast("Deleted station \"${st.title}\"")
                     }
-                } } })
+                } } },
+                doubleTap = true)
         }
     }
 
@@ -225,7 +263,8 @@ class LibraryPage(private val a: MainActivity) {
                         if (list.any { x -> x.uri == st.uri }) a.toast("\"${st.title}\" is already in your stations")
                         else { list += st; Radio.save(a, list); a.toast("Saved: ${st.title}") }
                     }
-                } } })
+                } } },
+                doubleTap = true)
         }
     }
 
@@ -235,7 +274,53 @@ class LibraryPage(private val a: MainActivity) {
             a.info("DLNA", "Connect to Wi-Fi network in order to use this feature.")
             return
         }
-        a.info("DLNA", "Coming soon.")
+        findServers { servers ->
+            if (servers.isEmpty()) {
+                a.info(
+                    "DLNA",
+                    "No DLNA server found on this Wi-Fi.\n\nMake sure the server is on, its DLNA is turned on, " +
+                        "and it is connected to the same Wi-Fi network.",
+                )
+            } else {
+                open(Screen.DlnaServers(servers))
+            }
+        }
+    }
+
+    private fun findServers(found: (List<Dlna.Server>) -> Unit) {
+        a.busy.show("Looking for DLNA servers…")
+        a.io.execute {
+            val servers = runCatching { Dlna.discover(a) }.getOrDefault(emptyList())
+            a.runOnUiThread { a.busy.hide(); found(servers) }
+        }
+    }
+
+    private fun serverRows(s: Screen.DlnaServers): List<Row> {
+        return s.servers.map { server ->
+            Row(R.drawable.glyph_dlna, server.name, java.net.URL(server.controlUrl).authority, chevron = true,
+                click = { openFolder(server, "0", server.name) })
+        }
+    }
+
+    private fun openFolder(server: Dlna.Server, id: String, title: String) {
+        a.busy.show("Reading $title…")
+        a.io.execute {
+            val entries = runCatching { Dlna.browse(server, id) }
+            a.runOnUiThread {
+                a.busy.hide()
+                entries.onSuccess { open(Screen.DlnaFolder(title, server, it)) }
+                    .onFailure { a.toast("Could not read $title — check the server and the Wi-Fi") }
+            }
+        }
+    }
+
+    /** Folders first, then the songs in this folder; pictures and videos are not shown. */
+    private fun dlnaRows(s: Screen.DlnaFolder, songs: List<Track>): List<Row> {
+        val folders = s.entries.filterIsInstance<Dlna.Entry.Folder>().map { f ->
+            Row(R.drawable.glyph_folder, f.title, chevron = true, click = { openFolder(s.server, f.id, f.title) })
+        }
+        if (folders.isEmpty() && songs.isEmpty()) return listOf(Row(R.drawable.glyph_song, "No music here", click = {}, notice = true))
+        return folders + songs.mapIndexed { i, t -> songRow(t, songs, i) }
     }
 
     private fun search() {
@@ -282,6 +367,19 @@ class LibraryPage(private val a: MainActivity) {
 
         override fun onBindViewHolder(h: Holder, position: Int) {
             val r = rows[position]
+            (h.title.tag as? android.animation.Animator)?.cancel()
+            h.title.tag = null
+            h.title.setTextColor(Colors.IVORY)
+            if (r.notice) {
+                bindNotice(h, r)
+                return
+            }
+            h.row.layoutParams = h.row.layoutParams.apply { height = WRAP }
+            h.icon.visibility = View.VISIBLE
+            h.title.gravity = Gravity.START
+            h.title.background = null
+            h.title.setPadding(0, 0, 0, 0)
+            h.title.layoutParams = (h.title.layoutParams as LinearLayout.LayoutParams).apply { width = MATCH; gravity = Gravity.NO_GRAVITY }
             h.icon.setImageBitmap(Skin.bmp(a, r.icon))
             h.title.text = r.title
             h.sub.text = r.sub
@@ -289,8 +387,85 @@ class LibraryPage(private val a: MainActivity) {
             h.right.text = r.right
             h.chev.visibility = if (r.chevron) View.VISIBLE else View.INVISIBLE
             if (r.chevron) h.chev.setImageBitmap(Skin.bmp(a, R.drawable.glyph_chevron))
+            h.row.setBackgroundColor(if (r.doubleTap && position == highlighted) Colors.ROW_SELECTED else 0)
+            if (r.doubleTap) {
+                bindDoubleTap(h, r)
+                return
+            }
+            h.row.setOnTouchListener(null)
             h.row.setOnClickListener { r.click() }
             h.row.setOnLongClickListener { v -> r.long?.invoke(v); r.long != null }
+        }
+
+        @android.annotation.SuppressLint("ClickableViewAccessibility")
+        private fun bindDoubleTap(h: Holder, r: Row) {
+            h.row.setOnClickListener(null)
+            h.row.setOnLongClickListener(null)
+            val gestures = android.view.GestureDetector(a, object : android.view.GestureDetector.SimpleOnGestureListener() {
+                override fun onDown(e: android.view.MotionEvent) = true
+                override fun onSingleTapConfirmed(e: android.view.MotionEvent): Boolean {
+                    highlight(h.bindingAdapterPosition)
+                    return true
+                }
+                override fun onDoubleTap(e: android.view.MotionEvent): Boolean {
+                    highlight(h.bindingAdapterPosition)
+                    r.click()
+                    return true
+                }
+                override fun onLongPress(e: android.view.MotionEvent) {
+                    h.row.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+                    r.long?.invoke(h.row)
+                }
+            })
+            h.row.setOnTouchListener { _, e -> gestures.onTouchEvent(e) }
+        }
+
+        private fun highlight(position: Int) {
+            if (position < 0 || position == highlighted) {
+                return
+            }
+            val before = highlighted
+            highlighted = position
+            if (before >= 0) {
+                notifyItemChanged(before)
+            }
+            notifyItemChanged(position)
+        }
+
+        /**
+         * Centred in the middle of the list inside a copper-edged box. Only the words blink (500 ms on / 500 ms off,
+         * like BUFFERING on the display); the box stays, so the place never looks empty.
+         */
+        private fun bindNotice(h: Holder, r: Row) {
+            h.row.setBackgroundColor(0)
+            h.row.setOnTouchListener(null)
+            h.row.layoutParams = h.row.layoutParams.apply {
+                height = if (list.height > 0) list.height - list.paddingTop - list.paddingBottom else WRAP
+            }
+            h.icon.visibility = View.GONE
+            h.chev.visibility = View.GONE
+            h.sub.visibility = View.GONE
+            h.right.text = ""
+            h.title.text = r.title
+            h.title.gravity = Gravity.CENTER
+            h.title.layoutParams = (h.title.layoutParams as LinearLayout.LayoutParams).apply { width = WRAP; gravity = Gravity.CENTER_HORIZONTAL }
+            h.title.background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = a.dp(10f)
+                setColor(0x33000000)
+                setStroke(a.dpi(1.5f), Colors.COPPER)
+            }
+            h.title.setPadding(a.dpi(28f), a.dpi(14f), a.dpi(28f), a.dpi(14f))
+            h.row.setOnClickListener(null)
+            h.row.setOnLongClickListener(null)
+            h.row.isClickable = false
+            val blink = android.animation.ValueAnimator.ofInt(0, 1).apply {
+                duration = 1000
+                repeatCount = android.animation.ValueAnimator.INFINITE
+                interpolator = android.animation.TimeInterpolator { if (it < 0.5f) 0f else 1f }
+                addUpdateListener { h.title.setTextColor(if (it.animatedValue == 0) Colors.IVORY else android.graphics.Color.TRANSPARENT) }
+                start()
+            }
+            h.title.tag = blink
         }
     }
 }

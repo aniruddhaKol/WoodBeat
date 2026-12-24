@@ -451,6 +451,50 @@ fun Context.info(title: String, body: String) {
     woodDialog(title, msg, positive = null, negative = null, closeX = true) { true }
 }
 
+/**
+ * Info box with labelled lines: the label in bold copper, the value in ivory. An optional link sits below under its
+ * own label; a long press on it copies it (no hint shown: people find it).
+ */
+fun Context.infoFields(title: String, fields: List<Pair<String, String>>, link: String? = null) {
+    val bold = { s: android.text.SpannableStringBuilder, from: Int ->
+        s.setSpan(android.text.style.StyleSpan(android.graphics.Typeface.BOLD), from, s.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        s.setSpan(android.text.style.ForegroundColorSpan(Colors.COPPER), from, s.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+    }
+    val body = vbox()
+    val lines = android.text.SpannableStringBuilder()
+    fields.forEachIndexed { i, (label, value) ->
+        if (i > 0) {
+            lines.append("\n")
+        }
+        val start = lines.length
+        lines.append("$label: ")
+        bold(lines, start)
+        lines.append(value)
+    }
+    body.addView(text(14f, Colors.IVORY).apply { text = lines; isSingleLine = false; setLineSpacing(0f, 1.15f) })
+    if (link != null) {
+        val head = android.text.SpannableStringBuilder("Link")
+        bold(head, 0)
+        body.addView(text(14f, Colors.IVORY).apply { text = head }, lp(MATCH, WRAP).margins(this, 0f, 12f, 0f, 2f))
+        val url = text(14f, Colors.IVORY).apply {
+            text = link
+            isSingleLine = false
+            setOnLongClickListener { v ->
+                v.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+                getSystemService(android.content.ClipboardManager::class.java)
+                    ?.setPrimaryClip(android.content.ClipData.newPlainText("Link", link))
+                // Android 13+ shows its own "copied" confirmation.
+                if (android.os.Build.VERSION.SDK_INT < 33) {
+                    android.widget.Toast.makeText(this@infoFields, "Link copied", android.widget.Toast.LENGTH_SHORT).show()
+                }
+                true
+            }
+        }
+        body.addView(url)
+    }
+    woodDialog(title, body, positive = null, negative = null, closeX = true) { true }
+}
+
 /** Thin dark lines between list rows. */
 class RowLines(private val ctx: Context) : RecyclerView.ItemDecoration() {
     // Carved line under each row; drawn over the rows so the playing/selected highlight doesn't hide it.

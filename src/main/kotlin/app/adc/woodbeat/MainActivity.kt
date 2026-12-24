@@ -156,9 +156,29 @@ class MainActivity : Activity() {
         }
 
         override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
-            val net = generateSequence<Throwable>(error) { it.cause }
-                .any { it is java.net.UnknownHostException || it is java.net.SocketTimeoutException || it is java.net.ConnectException }
+            val causes = generateSequence<Throwable>(error) { it.cause }.toList()
+            val net = causes.any {
+                it is java.net.UnknownHostException || it is java.net.SocketTimeoutException ||
+                    it is java.net.ConnectException || it is java.net.NoRouteToHostException
+            }
             lastError = if (net) "NO CONNECTION" else "CAN'T PLAY THIS"
+            val track = queue.getOrNull(controller?.currentMediaItemIndex ?: -1)
+            if (track != null && isDlna(track)) {
+                // A song from a DLNA server: the server was switched off, left the Wi-Fi, or stopped sharing it.
+                // Playback stops here (as for any failed song); Play tries again once the server is back.
+                val status = causes.filterIsInstance<androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException>()
+                    .firstOrNull()?.responseCode
+                val server = track.folder.ifBlank { "the DLNA server" }
+                toast(when {
+                    status == 404 -> "\"${track.title}\" is no longer shared on $server"
+                    status == 503 -> "$server: storage drive not available. Press Play to retry."
+                    net || status != null -> "Can't reach $server. Press Play to try again when it is back."
+                    else -> "Can't play \"${track.title}\": ${error.errorCodeName}"
+                })
+                if (status == 404) lastError = "NOT SHARED"
+                if (status == 503) lastError = "NO STORAGE"
+                return
+            }
             toast(if (net) "No internet connection — can't reach the stream" else "Can't play: ${error.errorCodeName}")
         }
     }
@@ -215,7 +235,15 @@ class MainActivity : Activity() {
 
         val tabRow = hbox()
         names.forEachIndexed { i, n ->
-            val t = Plaque(this, n, 12f).apply { toggle = true; lit = i == 0; setOnClickListener { pager?.currentItem = i } }
+            val t = Plaque(this, n, 12f).apply {
+                toggle = true
+                lit = i == 0
+                setOnClickListener {
+                    // The LIBRARY tab always opens the library's home, however deep it was (swiping keeps the place).
+                    if (pages[i] === libraryPage.view) libraryPage.home()
+                    pager?.currentItem = i
+                }
+            }
             tabs += t
             tabRow.addView(t, lp(0, dpi(36f), 1f).margins(this, 3f, 0f, 3f, 0f))
         }
@@ -472,6 +500,9 @@ class MainActivity : Activity() {
      * True when list is of the other kind than the playlist (stations vs songs). They are never mixed: a failed
      * stream stops playback instead of moving on, so a mixed list would stall. (DLNA music: decide when it's added.)
      */
+    /** A song streamed from a DLNA server (local songs are content:// URIs, stations are marked radio). */
+    fun isDlna(t: Track) = !t.radio && (t.uri.startsWith("http://") || t.uri.startsWith("https://"))
+
     fun mixesWithQueue(list: List<Track>) = queue.isNotEmpty() && list.isNotEmpty() && queue[0].radio != list[0].radio
 
     private fun kind(radio: Boolean, n: Int) = when {

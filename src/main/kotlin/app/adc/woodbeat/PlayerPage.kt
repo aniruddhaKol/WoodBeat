@@ -293,18 +293,17 @@ class PlayerPage(private val a: MainActivity) {
 
     private fun fileInfo(i: Int) {
         val t = a.queue.getOrNull(i) ?: return
-        val sb = StringBuilder()
-        sb.append("Title: ${t.title}\n")
-        if (t.artist.isNotBlank()) sb.append("Artist: ${t.artist}\n")
-        if (t.album.isNotBlank()) sb.append("Album: ${t.album}\n")
-        if (t.genre.isNotBlank()) sb.append("Genre: ${t.genre}\n")
-        if (!t.radio) sb.append("Length: ${fmt(t.durationMs)}\n")
-        if (t.sizeBytes > 0) sb.append("Size: %.1f MB\n".format(t.sizeBytes / 1048576.0))
+        val fields = ArrayList<Pair<String, String>>()
+        fields += "Title" to t.title
+        if (t.artist.isNotBlank()) fields += "Artist" to t.artist
+        if (t.album.isNotBlank()) fields += "Album" to t.album
+        if (t.genre.isNotBlank()) fields += "Genre" to t.genre
+        if (!t.radio && t.durationMs > 0) fields += "Length" to fmt(t.durationMs)
+        if (t.sizeBytes > 0) fields += "Size" to "%.1f MB".format(t.sizeBytes / 1048576.0)
         if (i == a.controller?.currentMediaItemIndex) Engine.player?.audioFormat?.let { f ->
-            sb.append("Format: ${f.sampleMimeType ?: "?"}, ${f.sampleRate} Hz, ${f.channelCount} ch\n")
+            fields += "Format" to "${f.sampleMimeType ?: "?"}, ${f.sampleRate} Hz, ${f.channelCount} ch"
         }
-        sb.append("\n${t.uri}")
-        a.info(if (t.radio) "Stream info" else "File info", sb.toString())
+        a.infoFields(if (t.radio) "Stream info" else "File info", fields, link = t.uri)
     }
 
     // ------------------------------------------------------------ state
@@ -415,8 +414,9 @@ class PlayerPage(private val a: MainActivity) {
             else -> "${bitrate ?: "--"}kbps ${rate?.let { (it + 500) / 1000 } ?: "--"}kHz"
         }
         kbps.setTextColor(if (a.lastError != null) Colors.ORANGE else Colors.LCD)
-        // BUFFERING… / NO CONNECTION blink (500 ms on, 500 ms off) so a stalled stream is noticed.
-        val blink = a.lastError == "NO CONNECTION" || (a.lastError == null && c.playbackState == Player.STATE_BUFFERING)
+        // BUFFERING… / NO CONNECTION / NO STORAGE blink (500 ms on, 500 ms off) so a stalled stream is noticed.
+        val blink = a.lastError == "NO CONNECTION" || a.lastError == "NO STORAGE" ||
+            (a.lastError == null && c.playbackState == Player.STATE_BUFFERING)
         kbps.alpha = if (blink && (android.os.SystemClock.uptimeMillis() / 500) % 2 == 0L) 0f else 1f
         val ch = f?.channelCount ?: 0
         val chText = if (t == null || a.lastError != null) "" else if (ch >= 2) "stereo" else if (ch == 1) "mono" else ""
@@ -459,7 +459,8 @@ class PlayerPage(private val a: MainActivity) {
             val t = a.queue[position]
             val current = position == a.controller?.currentMediaItemIndex
             h.name.text = "${position + 1}. ${t.label}"
-            h.len.text = if (t.radio) "LIVE" else fmt(t.durationMs)
+            // A DLNA song's length isn't always known before it plays: blank rather than 0:00.
+            h.len.text = if (t.radio) "LIVE" else if (t.durationMs > 0) fmt(t.durationMs) else ""
             val color = if (current) Colors.LCD_BRIGHT else Colors.LCD
             h.name.setTextColor(color); h.len.setTextColor(color)
             h.row.setBackgroundColor(

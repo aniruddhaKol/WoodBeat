@@ -7,10 +7,13 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
-    <!-- Internet is used only by the radio (streams + radio-browser.info search). -->
+    <!-- Internet: the radio (streams + radio-browser.info search) and DLNA servers on the local network. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Wi-Fi check before DLNA (local network). -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- DLNA: finding media servers on the Wi-Fi (multicast). -->
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
 
     <application
         android:label="Woodbeat"
