@@ -117,6 +117,8 @@ save(button_on_black(sheet.crop((half, 0, sheet.width, sheet.height))), "icon_ba
 save(button_on_black(Image.open(IMG / "btn_search.webp")), "icon_search")
 save(button_on_black(Image.open(IMG / "btn_link.webp")), "icon_url")
 save(button_on_black(Image.open(IMG / "btn_close.webp")), "icon_close")
+# "Nothing here" notice (empty folder, no stations found): the picture above the blinking words
+save(button_on_black(Image.open(IMG / "notice_empty.webp")), "notice_empty")
 
 # Library icons supplied as art (All Songs on transparency, DLNA on black)
 def square_crop(im, size):

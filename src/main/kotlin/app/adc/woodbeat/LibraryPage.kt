@@ -251,7 +251,7 @@ class LibraryPage(private val a: MainActivity) {
     }
 
     private fun resultRows(s: Screen.Results): List<Row> {
-        if (s.tracks.isEmpty()) return listOf(Row(R.drawable.glyph_radio, "No stations found", "Try a city, language or genre", click = {}))
+        if (s.tracks.isEmpty()) return listOf(Row(R.drawable.glyph_radio, "No stations found", click = {}, notice = true))
         return s.tracks.map { st ->
             Row(R.drawable.glyph_radio, st.title, st.artist, if (st.kbps > 0) "${st.kbps}k" else "",
                 click = { a.playTracks(listOf(st)) },
@@ -341,8 +341,11 @@ class LibraryPage(private val a: MainActivity) {
 
     // ------------------------------------------------------------ rows
 
+    private val NOTICE = "notice"   // row.tag of a notice row (see onCreateViewHolder's layout listener)
+
     private class Holder(
         val row: LinearLayout, val icon: ImageView, val title: TextView, val sub: TextView, val right: TextView, val chev: ImageView,
+        val picture: ImageView,
     ) : RecyclerView.ViewHolder(row)
 
     private inner class Adapter : RecyclerView.Adapter<Holder>() {
@@ -353,6 +356,9 @@ class LibraryPage(private val a: MainActivity) {
             val icon = ImageView(a)
             row.addView(icon, lp(a.dpi(32f), a.dpi(32f)))
             val col = a.vbox()
+            // Notice picture above the words (notice rows only; it does not blink)
+            val picture = ImageView(a).apply { visibility = View.GONE }
+            col.addView(picture, lp(a.dpi(120f), a.dpi(120f)).margins(a, 0f, 0f, 0f, 14f).apply { gravity = Gravity.CENTER_HORIZONTAL })
             val title = a.text(16f, Colors.IVORY)
             val sub = a.text(12f, Colors.IVORY_DIM)
             col.addView(title); col.addView(sub)
@@ -362,7 +368,16 @@ class LibraryPage(private val a: MainActivity) {
             val chev = ImageView(a)
             row.addView(chev, lp(a.dpi(20f), a.dpi(20f)).margins(a, 6f, 0f, 0f, 0f))
             row.layoutParams = RecyclerView.LayoutParams(MATCH, WRAP)
-            return Holder(row, icon, title, sub, right, chev)
+            // Notice rows: picture + words sit 10 % down the free space (10 % above, 90 % below), not in the middle.
+            row.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+                col.translationY = if (row.tag == NOTICE) {
+                    // measured from the row's edges (its padding included), so the visible gaps are 10 / 90
+                    (row.height - col.height).coerceAtLeast(0) * 0.1f - row.paddingTop
+                } else {
+                    0f
+                }
+            }
+            return Holder(row, icon, title, sub, right, chev, picture)
         }
 
         override fun onBindViewHolder(h: Holder, position: Int) {
@@ -375,6 +390,10 @@ class LibraryPage(private val a: MainActivity) {
                 return
             }
             h.row.layoutParams = h.row.layoutParams.apply { height = WRAP }
+            h.row.tag = null
+            h.row.gravity = Gravity.CENTER_VERTICAL
+            (h.title.parent as View).translationY = 0f
+            h.picture.visibility = View.GONE
             h.icon.visibility = View.VISIBLE
             h.title.gravity = Gravity.START
             h.title.background = null
@@ -445,6 +464,11 @@ class LibraryPage(private val a: MainActivity) {
             h.icon.visibility = View.GONE
             h.chev.visibility = View.GONE
             h.sub.visibility = View.GONE
+            h.picture.visibility = View.VISIBLE
+            h.picture.setImageBitmap(Skin.bmp(a, R.drawable.notice_empty))
+            h.row.tag = NOTICE
+            h.row.gravity = Gravity.TOP
+            h.row.requestLayout()
             h.right.text = ""
             h.title.text = r.title
             h.title.gravity = Gravity.CENTER

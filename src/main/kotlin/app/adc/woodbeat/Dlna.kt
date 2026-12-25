@@ -1,16 +1,18 @@
 package app.adc.woodbeat
 
 import android.content.Context
-import android.net.wifi.WifiManager
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.Build
 import android.util.Xml
 import org.xmlpull.v1.XmlPullParser
 import java.io.StringReader
 import java.net.DatagramPacket
+import java.net.DatagramSocket
 import java.net.HttpURLConnection
+import java.net.Inet4Address
 import java.net.InetAddress
 import java.net.InetSocketAddress
-import java.net.MulticastSocket
 import java.net.SocketTimeoutException
 import java.net.URL
 
@@ -42,24 +44,31 @@ object Dlna {
 
     // ------------------------------------------------------------ discovery
 
-    /** Media servers answering on this network within [waitMs]. */
+    /**
+     * Media servers answering on this network within [waitMs].
+     * No Wi-Fi multicast lock: servers answer a search with unicast, and on a Samsung S25 (Android 17) holding the
+     * lock stopped every multicast search from leaving the phone. Wi-Fi drops some multicast, so the search is sent
+     * several times.
+     */
     fun discover(ctx: Context, waitMs: Long = 3000): List<Server> {
         val locations = LinkedHashMap<String, String>() // location -> address it answered from
-        val wifi = ctx.applicationContext.getSystemService(WifiManager::class.java)
-        val lock = wifi?.createMulticastLock("woodbeat-dlna")?.apply { setReferenceCounted(false); acquire() }
         try {
-            MulticastSocket(null).use { socket ->
+            DatagramSocket(null).use { socket ->
                 socket.reuseAddress = true
-                socket.bind(InetSocketAddress(0))
-                socket.timeToLive = 2
-                socket.soTimeout = 300
+                onWifi(ctx, socket)
+                socket.soTimeout = 100
                 val search = ("M-SEARCH * HTTP/1.1\r\nHOST: $SSDP_HOST:$SSDP_PORT\r\nMAN: \"ssdp:discover\"\r\nMX: 2\r\n" +
                     "ST: $MEDIA_SERVER\r\nUSER-AGENT: Android UPnP/1.0 Woodbeat/1\r\n\r\n").toByteArray()
                 val group = InetAddress.getByName(SSDP_HOST)
-                repeat(2) { socket.send(DatagramPacket(search, search.size, group, SSDP_PORT)) }
-                val until = System.currentTimeMillis() + waitMs
+                val start = System.currentTimeMillis()
+                val sendAt = mutableListOf(0L, 150L, 300L, 1000L, 1500L)
+                val until = start + waitMs
                 val buffer = ByteArray(4096)
                 while (System.currentTimeMillis() < until) {
+                    while (sendAt.isNotEmpty() && System.currentTimeMillis() - start >= sendAt.first()) {
+                        sendAt.removeAt(0)
+                        socket.send(DatagramPacket(search, search.size, group, SSDP_PORT))
+                    }
                     val packet = DatagramPacket(buffer, buffer.size)
                     try {
                         socket.receive(packet)
@@ -73,8 +82,7 @@ object Dlna {
             }
         } catch (e: Exception) {
             // No multicast on this network: only the emulator probe below can still find a server.
-        } finally {
-            lock?.release()
+            android.util.Log.w("Woodbeat", "DLNA discovery failed", e)
         }
         if (isEmulator()) {
             // The emulator's network can't pass multicast to the computer it runs on; ask PriKosh there directly.
@@ -87,6 +95,25 @@ object Dlna {
             if (servers.none { it.controlUrl == server.controlUrl || (server.udn.isNotEmpty() && it.udn == server.udn) }) servers += server
         }
         return servers.sortedBy { it.name.lowercase() }
+    }
+
+    /**
+     * Binds the search socket to this phone's IPv4 address on the Wi-Fi network (SSDP is IPv4), so the search goes
+     * out on the Wi-Fi even with mobile data on. Without a Wi-Fi IPv4 address it falls back to any address.
+     */
+    private fun onWifi(ctx: Context, socket: DatagramSocket) {
+        val cm = ctx.applicationContext.getSystemService(ConnectivityManager::class.java)
+        @Suppress("DEPRECATION")
+        val wifi = cm?.allNetworks?.firstOrNull {
+            cm.getNetworkCapabilities(it)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
+        }
+        val address = wifi?.let { network ->
+            cm.getLinkProperties(network)?.linkAddresses?.map { it.address }?.firstOrNull { it is Inet4Address }
+        }
+        socket.bind(InetSocketAddress(address ?: InetAddress.getByName("0.0.0.0"), 0))
+        if (wifi != null) {
+            runCatching { wifi.bindSocket(socket) }
+        }
     }
 
     private const val EMULATOR_HOST = "10.0.2.2"

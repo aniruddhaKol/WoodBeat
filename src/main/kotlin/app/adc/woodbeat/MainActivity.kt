@@ -197,16 +197,7 @@ class MainActivity : Activity() {
         val logo = ImageView(this).apply {
             setImageBitmap(Skin.bmp(this@MainActivity, R.drawable.logo))
             scaleType = ImageView.ScaleType.FIT_CENTER
-            contentDescription = "About Woodbeat"
-            // A quick second tap must not open the About box twice.
-            var lastTap = 0L
-            setOnClickListener {
-                val now = android.os.SystemClock.uptimeMillis()
-                if (now - lastTap > 1000) {
-                    about()
-                }
-                lastTap = now
-            }
+            contentDescription = "Woodbeat"
         }
         // Header row: the trimmed logo fills 96 % of its height (2 % gap top and bottom).
         val rowH = dpi(42f)
@@ -621,13 +612,6 @@ class MainActivity : Activity() {
     }
 
     fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_SHORT).show()
-
-    /** Tap on the logo: app name and version (more can go here later). */
-    private fun about() {
-        val p = packageManager.getPackageInfo(packageName, 0)
-        val build = if (android.os.Build.VERSION.SDK_INT >= 28) p.longVersionCode else @Suppress("DEPRECATION") p.versionCode.toLong()
-        info("Woodbeat", "Version ${p.versionName} (build $build)")
-    }
 }
 
 fun LinearLayout.addAll(vararg v: View) = v.forEach { addView(it) }
