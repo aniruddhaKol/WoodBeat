@@ -206,15 +206,36 @@ class PlayerPage(private val a: MainActivity) {
                 if (selected.isEmpty()) a.toast("Select songs first (tap a row)")
                 else {
                     val n = selected.size
-                    a.removeIndices(selected.toList()); selected.clear()
-                    a.toast(if (n == 1) "Removed 1 item" else "Removed $n items")
+                    val what = if (n == 1) {
+                        "\"" + a.queue[selected.first()].title + "\""
+                    } else {
+                        "$n items"
+                    }
+                    a.confirm("Remove", "Remove $what from the playlist?", "REMOVE") {
+                        a.removeIndices(selected.toList())
+                        selected.clear()
+                        refreshList()
+                        a.toast(if (n == 1) "Removed 1 item" else "Removed $n items")
+                    }
                 }
             "Crop (keep selected)" ->
                 if (selected.isEmpty()) a.toast("Select songs first (tap a row)")
                 else {
                     val n = a.queue.size - selected.size
-                    a.reorder(selected.sorted()); selected.clear()
-                    a.toast(if (n == 1) "Removed 1 item" else "Removed $n items")
+                    val crop = {
+                        a.reorder(selected.sorted())
+                        selected.clear()
+                        refreshList()
+                        a.toast(if (n == 1) "Removed 1 item" else "Removed $n items")
+                    }
+                    if (n == 0) {
+                        crop()
+                    } else {
+                        val others = if (n == 1) "1 other item" else "$n other items"
+                        a.confirm("Crop", "Keep the selected and remove $others from the playlist?", "REMOVE") {
+                            crop()
+                        }
+                    }
                 }
             "Remove all" -> a.clearPlaylist { selected.clear(); refreshList(); a.toast("Playlist cleared") }
         }

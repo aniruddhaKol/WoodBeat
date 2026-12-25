@@ -199,10 +199,28 @@ fun Context.askText(title: String, initial: String = "", hint: String = "", url:
     val e = woodField(initial, hint, url)
     woodDialog(title, e, "OK", keyboard = true) {
         val v = e.text.toString().trim()
-        if (v.isNotEmpty()) ok(v)
-        true
+        if (url && v.isNotEmpty() && !isWebLink(v)) {
+            android.widget.Toast.makeText(this, "Not a valid link. Use http:// or https://", android.widget.Toast.LENGTH_SHORT).show()
+            false
+        } else {
+            if (v.isNotEmpty()) {
+                ok(v)
+            }
+            true
+        }
     }
     e.requestFocus()
+}
+
+/** A well-formed http(s) link with a host, e.g. http://stream.example.com:8000/live. */
+fun isWebLink(s: String): Boolean {
+    val uri = try {
+        java.net.URI(s)
+    } catch (e: java.net.URISyntaxException) {
+        return false
+    }
+    val scheme = uri.scheme?.lowercase()
+    return (scheme == "http" || scheme == "https") && !uri.host.isNullOrEmpty()
 }
 
 fun Context.askSearch(ok: (String, Boolean) -> Unit) {
