@@ -3,6 +3,8 @@ package app.adc.woodbeat
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import androidx.media3.cast.CastPlayer
+import androidx.media3.cast.SessionAvailabilityListener
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -57,22 +59,8 @@ class PlaybackService : MediaLibraryService() {
             .build()
         player.volume = Engine.prefs(this).getFloat("volume", 1f)
         Engine.player = player
-        // Radio: pausing a live stream would resume from stale buffered audio, so a pause on a station acts as Stop;
-        // Play then reconnects to the live broadcast. Applies to the app, notification, headset, Bluetooth and car.
-        player.addListener(object : Player.Listener {
-            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
-                if (playWhenReady || player.playbackState == Player.STATE_IDLE) {
-                    return
-                }
-                val radio = player.currentMediaItem?.mediaMetadata?.extras?.getBoolean("radio") == true ||
-                    player.isCurrentMediaItemLive
-                if (radio) {
-                    // Same as the Stop button: back to 0:00 on this station
-                    player.stop()
-                    player.seekTo(player.currentMediaItemIndex, 0)
-                }
-            }
-        })
+        radioPauseStops(player)
+        exo = player
 
         val open = PendingIntent.getActivity(
             this, 0, Intent(this, MainActivity::class.java),
@@ -85,6 +73,105 @@ class PlaybackService : MediaLibraryService() {
         val notifications = DefaultMediaNotificationProvider.Builder(this).build()
         notifications.setSmallIcon(R.drawable.ic_notification)
         setMediaNotificationProvider(notifications)
+
+        setUpCast()
+    }
+
+    /**
+     * Radio: pausing a live stream would resume from stale buffered audio, so a pause on a station acts as Stop;
+     * Play then reconnects to the live broadcast. Applies to the app, notification, headset, Bluetooth and car.
+     */
+    private fun radioPauseStops(player: Player) {
+        player.addListener(object : Player.Listener {
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                if (playWhenReady || player.playbackState == Player.STATE_IDLE) {
+                    return
+                }
+                if (isRadio(player)) {
+                    // Same as the Stop button: back to 0:00 on this station
+                    player.stop()
+                    player.seekTo(player.currentMediaItemIndex, 0)
+                }
+            }
+        })
+    }
+
+    private fun isRadio(player: Player) =
+        player.currentMediaItem?.mediaMetadata?.extras?.getBoolean("radio") == true || player.isCurrentMediaItemLive
+
+    // ------------------------------------------------------------ Cast to TV
+
+    private lateinit var exo: ExoPlayer
+    private var cast: CastPlayer? = null
+    /** Last known TV playlist, in case the TV's queue is already gone when the cast session ends. */
+    private var castItems: List<MediaItem> = emptyList()
+    private var castIndex = 0
+
+    private fun setUpCast() {
+        val ctx = Cast.init(this) ?: return
+        val player = CastPlayer(ctx, CastItems(this))
+        cast = player
+        radioPauseStops(player)
+        player.addListener(object : Player.Listener {
+            override fun onEvents(p: Player, events: Player.Events) {
+                if (p.mediaItemCount > 0) {
+                    castItems = List(p.mediaItemCount) { p.getMediaItemAt(it) }
+                    castIndex = p.currentMediaItemIndex
+                }
+            }
+        })
+        player.setSessionAvailabilityListener(object : SessionAvailabilityListener {
+            override fun onCastSessionAvailable() = toTv()
+            override fun onCastSessionUnavailable() = toPhone()
+        })
+        if (player.isCastSessionAvailable) {
+            toTv()
+        }
+    }
+
+    /** Casting started: the playlist, song and position move to the TV; the phone player stops. */
+    private fun toTv() {
+        val s = session ?: return
+        val tv = cast ?: return
+        if (s.player === tv) {
+            return
+        }
+        val items = List(exo.mediaItemCount) { exo.getMediaItemAt(it) }
+        val index = exo.currentMediaItemIndex
+        val position = if (isRadio(exo)) 0 else exo.currentPosition
+        val play = exo.playWhenReady && exo.playbackState != Player.STATE_IDLE && exo.playbackState != Player.STATE_ENDED
+        val repeat = exo.repeatMode
+        exo.stop()
+        s.player = tv
+        if (items.isNotEmpty()) {
+            tv.setMediaItems(items, index, position)
+            tv.repeatMode = repeat
+            tv.playWhenReady = play
+            tv.prepare()
+        }
+    }
+
+    /** Casting ended: the playlist comes back to the phone at the same song and spot, paused. */
+    private fun toPhone() {
+        val s = session ?: return
+        val tv = cast ?: return
+        if (s.player !== tv) {
+            return
+        }
+        val items = if (tv.mediaItemCount > 0) List(tv.mediaItemCount) { tv.getMediaItemAt(it) } else castItems
+        val index = (if (tv.mediaItemCount > 0) tv.currentMediaItemIndex else castIndex).coerceIn(0, maxOf(items.size - 1, 0))
+        val radio = items.getOrNull(index)?.mediaMetadata?.extras?.getBoolean("radio") == true
+        val position = if (radio || tv.mediaItemCount == 0) 0 else tv.currentPosition
+        s.player = exo
+        LocalServer.stop()
+        castItems = emptyList()
+        if (items.isNotEmpty()) {
+            exo.setMediaItems(items.map { Engine.resolve(it) }, index, position)
+            exo.playWhenReady = false
+            if (!radio) {
+                exo.prepare()
+            }
+        }
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? = session
@@ -97,10 +184,12 @@ class PlaybackService : MediaLibraryService() {
     }
 
     override fun onDestroy() {
-        session?.run {
-            player.release()
-            release()
-        }
+        cast?.setSessionAvailabilityListener(null)
+        cast?.release()
+        cast = null
+        LocalServer.stop()
+        session?.release()
+        exo.release()
         session = null
         Engine.player = null
         io.shutdown()

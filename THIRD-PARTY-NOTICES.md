@@ -6,6 +6,8 @@ The project license applies only to original material that Aniruddha DuttaChowdh
 
 - AndroidX Media3 (ExoPlayer, HLS, Session), AndroidX Core, RecyclerView and ViewPager2 — Apache License 2.0.
 - Kotlin standard library — Apache License 2.0.
+- AndroidX Media3 Cast and AndroidX MediaRouter (Cast to TV) — Apache License 2.0.
+- Google Play services Cast framework (dependency of Media3 Cast) — Android Software Development Kit License; casting uses Google's Default Media Receiver. Chromecast and Google TV are trademarks of Google LLC.
 - Guava (transitive dependency of Media3) — Apache License 2.0.
 
 ## Artwork

@@ -13,7 +13,7 @@ android {
         minSdk = 26 // Android 8.0
         targetSdk = 36
         versionCode = file("build-number.txt").readText().trim().toInt()
-        versionName = "0.1.19"
+        versionName = "0.1.20"
     }
 
     buildTypes {
@@ -40,6 +40,8 @@ dependencies {
     implementation("androidx.media3:media3-exoplayer:$media3")
     implementation("androidx.media3:media3-exoplayer-hls:$media3")
     implementation("androidx.media3:media3-session:$media3")
+    implementation("androidx.media3:media3-cast:$media3") // Cast to TV (Google's Default Media Receiver)
+    implementation("androidx.mediarouter:mediarouter:1.7.0")
     implementation("androidx.core:core-ktx:1.17.0")
     implementation("androidx.recyclerview:recyclerview:1.4.0")
     implementation("androidx.viewpager2:viewpager2:1.1.0")

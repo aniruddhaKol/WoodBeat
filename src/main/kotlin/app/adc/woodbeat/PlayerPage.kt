@@ -428,9 +428,11 @@ class PlayerPage(private val a: MainActivity) {
         var bitrate = listOf(f?.bitrate ?: -1, f?.averageBitrate ?: -1, f?.peakBitrate ?: -1).firstOrNull { it > 0 }?.div(1000)
         if (bitrate == null && t != null && !t.radio && t.sizeBytes > 0 && t.durationMs > 0) bitrate = (t.sizeBytes * 8 / t.durationMs).toInt()
         if (bitrate == null && t != null && t.kbps > 0) bitrate = t.kbps
+        val tv = Cast.deviceName()
         kbps.text = when {
             a.lastError != null -> a.lastError
             c.playbackState == Player.STATE_BUFFERING -> "BUFFERING…"
+            tv != null -> "CAST · $tv" // the TV plays it: the phone's bitrate / channels don't apply
             t == null -> ""
             else -> "${bitrate ?: "--"}kbps ${rate?.let { (it + 500) / 1000 } ?: "--"}kHz"
         }
@@ -440,7 +442,7 @@ class PlayerPage(private val a: MainActivity) {
             (a.lastError == null && c.playbackState == Player.STATE_BUFFERING)
         kbps.alpha = if (blink && (android.os.SystemClock.uptimeMillis() / 500) % 2 == 0L) 0f else 1f
         val ch = f?.channelCount ?: 0
-        val chText = if (t == null || a.lastError != null) "" else if (ch >= 2) "stereo" else if (ch == 1) "mono" else ""
+        val chText = if (t == null || a.lastError != null || tv != null) "" else if (ch >= 2) "stereo" else if (ch == 1) "mono" else ""
         if (channels.text.toString() != chText) channels.text = chText
         // Safety net: if the line still doesn't fit (narrow phone, long bitrate), shrink it a little instead of "…".
         kbps.post { fitText(kbps, KBPS_DP) }

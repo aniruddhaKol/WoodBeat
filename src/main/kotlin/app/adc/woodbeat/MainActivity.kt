@@ -113,9 +113,22 @@ class MainActivity : Activity() {
             flushPending()
         }, ContextCompat.getMainExecutor(this))
         handler.post(tick)
+        // Cast: look for TVs quietly while the app is open, so "Cast to TV…" can list them straight away.
+        Cast.init(this)?.let { ctx ->
+            ctx.sessionManager.addSessionManagerListener(castToasts, com.google.android.gms.cast.framework.CastSession::class.java)
+            androidx.mediarouter.media.MediaRouter.getInstance(this)
+                .addCallback(Cast.selector, castScan, androidx.mediarouter.media.MediaRouter.CALLBACK_FLAG_REQUEST_DISCOVERY)
+        }
     }
 
+    private val castToasts by lazy { CastToasts(this) }
+    private val castScan = object : androidx.mediarouter.media.MediaRouter.Callback() {}
+
     override fun onStop() {
+        if (Cast.available) {
+            Cast.init(this)?.sessionManager?.removeSessionManagerListener(castToasts, com.google.android.gms.cast.framework.CastSession::class.java)
+            androidx.mediarouter.media.MediaRouter.getInstance(this).removeCallback(castScan)
+        }
         saveQueue()
         handler.removeCallbacks(tick)
         controller?.removeListener(listener)
@@ -151,6 +164,7 @@ class MainActivity : Activity() {
                 player.currentMediaItem?.mediaMetadata?.genre?.let { eqPage.autoLoad(it.toString()) }
             }
             if (events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION) || player.isPlaying) lastError = null
+            if (player.isPlaying) relocated.clear()
             playerPage.refreshState()
             updateStrip()
         }
@@ -169,6 +183,9 @@ class MainActivity : Activity() {
                 val status = causes.filterIsInstance<androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException>()
                     .firstOrNull()?.responseCode
                 val server = track.folder.ifBlank { "the DLNA server" }
+                if (net && status == null && relocate(track)) {
+                    return // looking for the server at a new address; it says what happened when done
+                }
                 toast(when {
                     status == 404 -> "\"${track.title}\" is no longer shared on $server"
                     status == 503 -> "$server: storage drive not available. Press Play to retry."
@@ -182,6 +199,56 @@ class MainActivity : Activity() {
             toast(if (net) "No internet connection — can't reach the stream" else "Can't play: ${error.errorCodeName}")
         }
     }
+
+    /** Server addresses already searched for after a failure (one search each until a song plays again). */
+    private val relocated = HashSet<String>()
+
+    /**
+     * A DLNA server that can't be reached may only have moved (the computer got a new address on this or another
+     * network). Looks for a server of the same name; if it answers at a new address, every playlist entry and saved
+     * playlist pointing at the old address is updated and the song plays again. Returns false (nothing to try) when
+     * this address was already searched for.
+     */
+    private fun relocate(track: Track): Boolean {
+        val old = origin(track.uri) ?: return false
+        if (!relocated.add(old)) return false
+        val name = track.folder
+        io.execute {
+            val found = Dlna.discover(this).firstOrNull { it.name == name }?.let { origin(it.location) }
+            runOnUiThread {
+                val c = controller
+                if (found == null || found == old || c == null) {
+                    toast("Can't reach ${name.ifBlank { "the DLNA server" }}. Press Play to try again when it is back.")
+                    return@runOnUiThread
+                }
+                val moved = { t: Track -> if (isDlna(t) && t.uri.startsWith("$old/")) t.copy(uri = found + t.uri.removePrefix(old)) else t }
+                // The same song may already be in the playlist at the new address: keep one of each.
+                val current = queue.getOrNull(c.currentMediaItemIndex)?.let(moved)?.uri
+                val list = queue.map(moved).distinctBy { it.uri }
+                val index = list.indexOfFirst { it.uri == current }.coerceAtLeast(0)
+                c.setMediaItems(list.map { it.toItem() }, index, 0)
+                c.prepare()
+                c.play()
+                lastError = null
+                relocated.clear()
+                io.execute {
+                    for (pl in Library.playlistNames(this)) {
+                        val tracks = Library.loadPlaylist(this, pl)
+                        val fixed = tracks.map(moved).distinctBy { it.uri }
+                        if (fixed != tracks) Library.savePlaylist(this, pl, fixed)
+                    }
+                }
+                toast("Found ${name.ifBlank { "the DLNA server" }} at its new address")
+            }
+        }
+        return true
+    }
+
+    /** scheme://host:port of a link, or null. */
+    private fun origin(url: String): String? = runCatching {
+        val u = java.net.URL(url)
+        "${u.protocol}://${u.host}${if (u.port >= 0) ":${u.port}" else ""}"
+    }.getOrNull()
 
     /** Last playback error, shown on the LCD until something plays again. */
     var lastError: String? = null
@@ -334,9 +401,16 @@ class MainActivity : Activity() {
 
     private fun overflow(anchor: View) {
         // About + splash screen come later.
-        woodMenu(anchor, listOf("Play URL…", "Rescan library", "Settings…")) {
+        val items = ArrayList(listOf("Play URL…", "Rescan library"))
+        if (Cast.init(this) != null) {
+            items += if (Cast.deviceName() != null) "Stop casting" else "Cast to TV…"
+        }
+        items += "Settings…"
+        woodMenu(anchor, items) {
             when (it) {
                 "Play URL…" -> askUrl(playNow = true)
+                "Cast to TV…" -> castToTv()
+                "Stop casting" -> Cast.stop()
                 "Settings…" -> showSettings()
                 else -> libraryPage.reload(showBusy = true)
             }
